@@ -449,6 +449,7 @@ const state = {
   noiseLevel: Number(ui.noiseLevel.value),
   planar: ui.planarToggle.checked,
   isSpinning: false,
+  cameraPov: false,
 };
 
 const renderer = new THREE.WebGLRenderer({ canvas: ui.canvas, antialias: true, alpha: true });
@@ -461,6 +462,7 @@ const viewCamera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
 viewCamera.position.set(0.9, 2.35, 9.1);
 const viewTarget = new THREE.Vector3(0.35, 0.35, 0.15);
 viewCamera.lookAt(viewTarget);
+const lessonCamera = new THREE.PerspectiveCamera(38, 1, 0.03, 100);
 
 const controls = new OrbitControls(viewCamera, ui.canvas);
 controls.target.copy(viewTarget);
@@ -475,6 +477,10 @@ controls.minAzimuthAngle = -1.15;
 controls.maxAzimuthAngle = 0.95;
 controls.zoomSpeed = 0.9;
 controls.rotateSpeed = 0.75;
+
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let pointerDown = null;
 
 const ambientLight = new THREE.AmbientLight(0x8fbcbb, 0.6);
 scene.add(ambientLight);
@@ -525,6 +531,10 @@ const PLANE_W = 1.8;
 const PLANE_H = 1.2;
 const PLANE_HW = PLANE_W / 2;
 const PLANE_HH = PLANE_H / 2;
+const cameraSystem = {
+  rigPosition: new THREE.Vector3(2.55, 0.55, 0.9),
+  planeCenter: new THREE.Vector3(-1.88, 0.55, 0.58),
+};
 
 const imagePlane = new THREE.Mesh(
   new THREE.PlaneGeometry(PLANE_W, PLANE_H),
@@ -545,27 +555,31 @@ const cameraBody = new THREE.Mesh(
   new THREE.BoxGeometry(0.44, 0.27, 0.27),
   new THREE.MeshStandardMaterial({ color: 0xd8dee9, roughness: 0.48, metalness: 0.22 })
 );
+cameraBody.position.x = 0.3;
 
 const lens = new THREE.Mesh(
   new THREE.CylinderGeometry(0.085, 0.085, 0.18, 24),
   new THREE.MeshStandardMaterial({ color: 0xebcb8b, roughness: 0.35, metalness: 0.55 })
 );
 lens.rotation.z = Math.PI / 2;
-lens.position.x = -0.29;
+lens.position.x = -0.01;
+
+const opticalCenter = new THREE.Object3D();
 
 const cameraRig = new THREE.Group();
+cameraRig.add(opticalCenter);
 cameraRig.add(cameraBody);
 cameraRig.add(lens);
-cameraRig.position.set(2.55, 0.55, 0.9);
-cameraRig.rotation.set(-0.08, 0.42, 0);
+cameraRig.position.copy(cameraSystem.rigPosition);
 world.add(cameraRig);
+cameraBody.userData.isCameraToggle = true;
+lens.userData.isCameraToggle = true;
 
 const frustumMaterial = new THREE.LineBasicMaterial({ color: 0xebcb8b, transparent: true, opacity: 0.72 });
 const frustumSegments = new THREE.LineSegments(new THREE.BufferGeometry(), frustumMaterial);
 world.add(frustumSegments);
 
-imagePlane.position.set(1.88, 0.55, 0.58);
-imagePlane.rotation.set(0, 0.42, 0);
+imagePlane.position.copy(cameraSystem.planeCenter);
 imagePlaneFrame.position.copy(imagePlane.position);
 imagePlaneFrame.rotation.copy(imagePlane.rotation);
 world.add(imagePlane);
@@ -621,6 +635,51 @@ function setLinePoints(line, a, b) {
   line.geometry = new THREE.BufferGeometry().setFromPoints([a, b]);
 }
 
+function syncCameraSystem() {
+  cameraRig.position.copy(cameraSystem.rigPosition);
+  const opticalAxis = imagePlane.position.clone().sub(cameraRig.position).normalize();
+  const forwardAxis = new THREE.Vector3(-1, 0, 0);
+  const planeNormalAxis = new THREE.Vector3(0, 0, 1);
+  cameraRig.quaternion.setFromUnitVectors(forwardAxis, opticalAxis);
+  imagePlane.quaternion.setFromUnitVectors(planeNormalAxis, opticalAxis);
+}
+
+function updateLessonCamera() {
+  const centerWorld = opticalCenter.getWorldPosition(new THREE.Vector3());
+  const lookTarget = imagePlane.getWorldPosition(new THREE.Vector3());
+  lessonCamera.position.copy(centerWorld);
+  lessonCamera.up.set(0, 1, 0);
+  lessonCamera.lookAt(lookTarget);
+}
+
+function activeCamera() {
+  return state.cameraPov ? lessonCamera : viewCamera;
+}
+
+function setPointerFromEvent(event) {
+  const rect = ui.canvas.getBoundingClientRect();
+  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+}
+
+function toggleCameraPov() {
+  state.cameraPov = !state.cameraPov;
+  controls.enabled = !state.cameraPov;
+}
+
+function tryToggleCameraPov(event) {
+  if (state.cameraPov) {
+    toggleCameraPov();
+    return;
+  }
+  setPointerFromEvent(event);
+  raycaster.setFromCamera(pointer, activeCamera());
+  const hit = raycaster.intersectObjects([cameraBody, lens], false)[0];
+  if (hit) {
+    toggleCameraPov();
+  }
+}
+
 function updateFrustum() {
   const corners = [
     new THREE.Vector3( PLANE_HW,  PLANE_HH, 0),
@@ -632,7 +691,7 @@ function updateFrustum() {
     const worldPoint = corner.clone().applyMatrix4(imagePlane.matrixWorld);
     return world.worldToLocal(worldPoint);
   });
-  const cameraCenter = world.worldToLocal(lens.getWorldPosition(new THREE.Vector3()));
+  const cameraCenter = world.worldToLocal(opticalCenter.getWorldPosition(new THREE.Vector3()));
   const positions = [];
   for (let i = 0; i < planeLocal.length; i += 1) {
     const current = planeLocal[i];
@@ -671,7 +730,7 @@ function updateMatrixGuides() {
 
 function projectToImagePlane(point, index) {
   const pointWorld = world.localToWorld(point.clone());
-  const centerWorld = lens.getWorldPosition(new THREE.Vector3());
+  const centerWorld = opticalCenter.getWorldPosition(new THREE.Vector3());
   const pointLocal = cameraRig.worldToLocal(pointWorld.clone());
   const z = Math.max(0.28, pointLocal.x + 1.3);
   const focal = 1.1;
@@ -848,6 +907,9 @@ function updateVisualState() {
   raysGroup.visible = flags.showRays;
   projectionPointsGroup.visible = flags.showProjectionPoints;
   matrixGuideGroup.visible = flags.showMatrixGuides;
+  frustumSegments.visible = !state.cameraPov;
+  cameraBody.visible = !state.cameraPov;
+  lens.visible = !state.cameraPov;
 
   imagePlane.material.opacity = flags.showRays ? 0.18 : 0.09;
   imagePlaneFrame.material.opacity = flags.showRays ? 0.95 : 0.55;
@@ -877,6 +939,11 @@ function updateVisualState() {
 
 function render() {
   const texts = course[state.language];
+  imagePlane.position.copy(cameraSystem.planeCenter);
+  syncCameraSystem();
+  updateLessonCamera();
+  imagePlaneFrame.position.copy(imagePlane.position);
+  imagePlaneFrame.rotation.copy(imagePlane.rotation);
   renderTimeline(texts);
   renderStep(texts);
   updatePointCloud();
@@ -892,6 +959,8 @@ function resize() {
   renderer.setSize(width, height, false);
   viewCamera.aspect = width / height;
   viewCamera.updateProjectionMatrix();
+  lessonCamera.aspect = width / height;
+  lessonCamera.updateProjectionMatrix();
   controls.update();
 }
 
@@ -934,6 +1003,21 @@ ui.spinToggle.addEventListener('click', () => {
   render();
 });
 
+ui.canvas.addEventListener('pointerdown', (event) => {
+  pointerDown = { x: event.clientX, y: event.clientY };
+});
+
+ui.canvas.addEventListener('pointerup', (event) => {
+  if (!pointerDown) {
+    return;
+  }
+  const moved = Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y);
+  pointerDown = null;
+  if (moved <= 6) {
+    tryToggleCameraPov(event);
+  }
+});
+
 window.addEventListener('resize', resize);
 
 const clock = new THREE.Clock();
@@ -942,17 +1026,17 @@ function animate() {
   requestAnimationFrame(animate);
   const elapsed = clock.getElapsedTime();
   if (state.isSpinning) {
-    cameraRig.rotation.y = 0.42 + Math.sin(elapsed * 0.45) * 0.08;
-    cameraRig.rotation.x = -0.08 + Math.cos(elapsed * 0.35) * 0.02;
-    imagePlane.rotation.y = cameraRig.rotation.y;
-    imagePlaneFrame.rotation.y = cameraRig.rotation.y;
-    imagePlane.position.y = 0.55 + Math.sin(elapsed * 0.4) * 0.02;
-    imagePlaneFrame.position.y = imagePlane.position.y;
+    imagePlane.position.copy(cameraSystem.planeCenter);
+    imagePlane.position.y = cameraSystem.planeCenter.y + Math.sin(elapsed * 0.4) * 0.02;
+    syncCameraSystem();
+    updateLessonCamera();
+    imagePlaneFrame.position.copy(imagePlane.position);
+    imagePlaneFrame.rotation.copy(imagePlane.rotation);
   }
   controls.update();
-  matrixGuideGroup.lookAt(viewCamera.position);
+  matrixGuideGroup.lookAt(activeCamera().position);
   world.updateMatrixWorld(true);
-  renderer.render(scene, viewCamera);
+  renderer.render(scene, activeCamera());
 }
 
 resize();
