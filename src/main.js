@@ -534,12 +534,11 @@ const projectionPointMaterial = new THREE.MeshStandardMaterial({ color: 0xa3be8c
 
 const cameraSystem = {
   rigPosition: new THREE.Vector3(2.55, 0.55, 0.9),
-  basePlaneCenter: new THREE.Vector3(-1.88, 0.55, 0.58),
   planeCenter: new THREE.Vector3(),
 };
-const basePlaneOffset = cameraSystem.basePlaneCenter.clone().sub(cameraSystem.rigPosition);
-const basePlaneDirection = basePlaneOffset.clone().normalize();
-const basePlaneDistance = basePlaneOffset.length();
+const initialPlaneTarget = new THREE.Vector3(-1.88, 0.55, 0.58);
+const basePlaneDirection = initialPlaneTarget.clone().sub(cameraSystem.rigPosition).normalize();
+const basePlaneDistance = 1.8;
 const planeMetrics = {
   width: 1.8,
   height: 1.2,
