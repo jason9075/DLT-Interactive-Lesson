@@ -22,6 +22,9 @@ const ui = {
   noiseLabel: document.getElementById('noise-label'),
   noiseLevel: document.getElementById('noise-level'),
   noiseLevelValue: document.getElementById('noise-level-value'),
+  planeDistanceLabel: document.getElementById('plane-distance-label'),
+  planeDistance: document.getElementById('plane-distance'),
+  planeDistanceValue: document.getElementById('plane-distance-value'),
   planarToggle: document.getElementById('planar-toggle'),
   planarLabel: document.getElementById('planar-label'),
   spinToggle: document.getElementById('spin-toggle'),
@@ -65,6 +68,7 @@ const course = {
     controlsNote: '先看步驟，再調整控制點數量、影像雜訊與共平面條件，觀察 DLT 能否穩定解出。',
     pointsLabel: '控制點數量',
     noiseLabel: '影像量測雜訊',
+    planeDistanceLabel: '影像平面距離',
     planarLabel: '把控制點壓到同一平面',
     spinTogglePause: '暫停場景',
     spinToggleResume: '恢復旋轉',
@@ -259,6 +263,7 @@ const course = {
     controlsNote: 'Move through the lesson first, then vary point count, image noise, and planarity to see when DLT stays solvable and when it becomes fragile.',
     pointsLabel: 'Number of control points',
     noiseLabel: 'Image measurement noise',
+    planeDistanceLabel: 'Image plane distance',
     planarLabel: 'Force all control points onto one plane',
     spinTogglePause: 'Pause Scene',
     spinToggleResume: 'Resume Scene',
@@ -447,6 +452,7 @@ const state = {
   stepIndex: 0,
   pointCount: Number(ui.pointCount.value),
   noiseLevel: Number(ui.noiseLevel.value),
+  planeDistanceScale: Number(ui.planeDistance.value) / 100,
   planar: ui.planarToggle.checked,
   isSpinning: false,
   cameraPov: false,
@@ -526,18 +532,24 @@ const controlPointMaterial = new THREE.MeshStandardMaterial({ color: 0xbf616a, e
 const projectionPointGeometry = new THREE.SphereGeometry(0.08, 16, 16);
 const projectionPointMaterial = new THREE.MeshStandardMaterial({ color: 0xa3be8c, emissive: 0x22361c, roughness: 0.3, metalness: 0.05 });
 
-// Image plane: 1.8 × 1.2 → half-extents (0.9, 0.6)
-const PLANE_W = 1.8;
-const PLANE_H = 1.2;
-const PLANE_HW = PLANE_W / 2;
-const PLANE_HH = PLANE_H / 2;
 const cameraSystem = {
   rigPosition: new THREE.Vector3(2.55, 0.55, 0.9),
-  planeCenter: new THREE.Vector3(-1.88, 0.55, 0.58),
+  basePlaneCenter: new THREE.Vector3(-1.88, 0.55, 0.58),
+  planeCenter: new THREE.Vector3(),
+};
+const basePlaneOffset = cameraSystem.basePlaneCenter.clone().sub(cameraSystem.rigPosition);
+const basePlaneDirection = basePlaneOffset.clone().normalize();
+const basePlaneDistance = basePlaneOffset.length();
+const planeMetrics = {
+  width: 1.8,
+  height: 1.2,
+  halfWidth: 0.9,
+  halfHeight: 0.6,
+  distance: basePlaneDistance,
 };
 
 const imagePlane = new THREE.Mesh(
-  new THREE.PlaneGeometry(PLANE_W, PLANE_H),
+  new THREE.PlaneGeometry(planeMetrics.width, planeMetrics.height),
   new THREE.MeshBasicMaterial({
     color: 0xebcb8b,
     transparent: true,
@@ -547,7 +559,7 @@ const imagePlane = new THREE.Mesh(
 );
 
 const imagePlaneFrame = new THREE.LineSegments(
-  new THREE.EdgesGeometry(new THREE.PlaneGeometry(PLANE_W, PLANE_H)),
+  new THREE.EdgesGeometry(new THREE.PlaneGeometry(planeMetrics.width, planeMetrics.height)),
   new THREE.LineBasicMaterial({ color: 0xebcb8b, transparent: true, opacity: 0.85 })
 );
 
@@ -635,6 +647,29 @@ function setLinePoints(line, a, b) {
   line.geometry = new THREE.BufferGeometry().setFromPoints([a, b]);
 }
 
+function refreshPlaneCenter(bobOffset = 0) {
+  cameraSystem.planeCenter.copy(cameraSystem.rigPosition)
+    .addScaledVector(basePlaneDirection, basePlaneDistance * state.planeDistanceScale);
+  cameraSystem.planeCenter.y += bobOffset;
+}
+
+function updateImagePlaneGeometry() {
+  const centerWorld = cameraSystem.planeCenter;
+  planeMetrics.distance = centerWorld.distanceTo(cameraSystem.rigPosition);
+  planeMetrics.height = 2 * Math.tan(THREE.MathUtils.degToRad(lessonCamera.fov / 2)) * planeMetrics.distance;
+  planeMetrics.width = planeMetrics.height * lessonCamera.aspect;
+  planeMetrics.halfWidth = planeMetrics.width / 2;
+  planeMetrics.halfHeight = planeMetrics.height / 2;
+
+  imagePlane.geometry.dispose();
+  imagePlane.geometry = new THREE.PlaneGeometry(planeMetrics.width, planeMetrics.height);
+  imagePlaneFrame.geometry.dispose();
+  imagePlaneFrame.geometry = new THREE.EdgesGeometry(new THREE.PlaneGeometry(planeMetrics.width, planeMetrics.height));
+}
+
+refreshPlaneCenter();
+updateImagePlaneGeometry();
+
 function syncCameraSystem() {
   cameraRig.position.copy(cameraSystem.rigPosition);
   const opticalAxis = imagePlane.position.clone().sub(cameraRig.position).normalize();
@@ -665,6 +700,8 @@ function setPointerFromEvent(event) {
 function toggleCameraPov() {
   state.cameraPov = !state.cameraPov;
   controls.enabled = !state.cameraPov;
+  updateLessonCamera();
+  updateVisualState();
 }
 
 function tryToggleCameraPov(event) {
@@ -682,10 +719,10 @@ function tryToggleCameraPov(event) {
 
 function updateFrustum() {
   const corners = [
-    new THREE.Vector3( PLANE_HW,  PLANE_HH, 0),
-    new THREE.Vector3( PLANE_HW, -PLANE_HH, 0),
-    new THREE.Vector3(-PLANE_HW, -PLANE_HH, 0),
-    new THREE.Vector3(-PLANE_HW,  PLANE_HH, 0),
+    new THREE.Vector3( planeMetrics.halfWidth,  planeMetrics.halfHeight, 0),
+    new THREE.Vector3( planeMetrics.halfWidth, -planeMetrics.halfHeight, 0),
+    new THREE.Vector3(-planeMetrics.halfWidth, -planeMetrics.halfHeight, 0),
+    new THREE.Vector3(-planeMetrics.halfWidth,  planeMetrics.halfHeight, 0),
   ];
   const planeLocal = corners.map((corner) => {
     const worldPoint = corner.clone().applyMatrix4(imagePlane.matrixWorld);
@@ -732,19 +769,22 @@ function projectToImagePlane(point, index) {
   const pointWorld = world.localToWorld(point.clone());
   const centerWorld = opticalCenter.getWorldPosition(new THREE.Vector3());
   const pointLocal = cameraRig.worldToLocal(pointWorld.clone());
-  const z = Math.max(0.28, pointLocal.x + 1.3);
-  const focal = 1.1;
-  let u = THREE.MathUtils.clamp((pointLocal.z / z) * focal, -0.92, 0.92);
-  let v = THREE.MathUtils.clamp((pointLocal.y / z) * focal, -0.62, 0.62);
+  const depth = Math.max(0.28, -pointLocal.x);
+  let planeX = (pointLocal.z * planeMetrics.distance) / depth;
+  let planeY = (pointLocal.y * planeMetrics.distance) / depth;
+  let u = THREE.MathUtils.clamp(planeX / planeMetrics.halfWidth, -0.98, 0.98);
+  let v = THREE.MathUtils.clamp(planeY / planeMetrics.halfHeight, -0.98, 0.98);
 
   const noiseAmount = state.noiseLevel / 180;
   const noiseX = (pseudoNoise(index + 1) - 0.5) * noiseAmount * 2.6;
   const noiseY = (pseudoNoise(index + 15) - 0.5) * noiseAmount * 2.2;
-  u = THREE.MathUtils.clamp(u + noiseX, -0.95, 0.95);
-  v = THREE.MathUtils.clamp(v + noiseY, -0.65, 0.65);
+  u = THREE.MathUtils.clamp(u + noiseX, -0.98, 0.98);
+  v = THREE.MathUtils.clamp(v + noiseY, -0.98, 0.98);
+  planeX = planeMetrics.halfWidth * u;
+  planeY = planeMetrics.halfHeight * v;
 
   projectedUv[index] = { u, v };
-  const planePointWorld = new THREE.Vector3(PLANE_HW * u, PLANE_HH * v, 0.01).applyMatrix4(imagePlane.matrixWorld);
+  const planePointWorld = new THREE.Vector3(planeX, planeY, 0.01).applyMatrix4(imagePlane.matrixWorld);
   const planePoint = world.worldToLocal(planePointWorld);
   const center = world.worldToLocal(centerWorld.clone());
   return { planePoint, center };
@@ -856,6 +896,7 @@ function renderStep(texts) {
   ui.controlsNote.textContent = texts.controlsNote;
   ui.pointsLabel.textContent = texts.pointsLabel;
   ui.noiseLabel.textContent = texts.noiseLabel;
+  ui.planeDistanceLabel.textContent = texts.planeDistanceLabel;
   ui.planarLabel.textContent = texts.planarLabel;
   ui.legendTitle.textContent = texts.legendTitle;
   ui.legendPoints.textContent = texts.legendPoints;
@@ -872,6 +913,7 @@ function renderStep(texts) {
   ui.spinToggle.textContent = state.isSpinning ? texts.spinTogglePause : texts.spinToggleResume;
   ui.pointCountValue.textContent = `${state.pointCount}`;
   ui.noiseLevelValue.textContent = `${state.noiseLevel} px`;
+  ui.planeDistanceValue.textContent = `${Math.round(state.planeDistanceScale * 100)}%`;
   ui.metricUnknownsLabel.textContent = texts.metricUnknownsLabel;
   ui.metricUnknownsValue.textContent = '11';
   ui.metricEquationsLabel.textContent = texts.metricEquationsLabel;
@@ -939,6 +981,8 @@ function updateVisualState() {
 
 function render() {
   const texts = course[state.language];
+  refreshPlaneCenter();
+  updateImagePlaneGeometry();
   imagePlane.position.copy(cameraSystem.planeCenter);
   syncCameraSystem();
   updateLessonCamera();
@@ -961,6 +1005,7 @@ function resize() {
   viewCamera.updateProjectionMatrix();
   lessonCamera.aspect = width / height;
   lessonCamera.updateProjectionMatrix();
+  updateImagePlaneGeometry();
   controls.update();
 }
 
@@ -990,6 +1035,11 @@ ui.pointCount.addEventListener('input', (event) => {
 
 ui.noiseLevel.addEventListener('input', (event) => {
   state.noiseLevel = Number(event.target.value);
+  render();
+});
+
+ui.planeDistance.addEventListener('input', (event) => {
+  state.planeDistanceScale = Number(event.target.value) / 100;
   render();
 });
 
@@ -1026,8 +1076,8 @@ function animate() {
   requestAnimationFrame(animate);
   const elapsed = clock.getElapsedTime();
   if (state.isSpinning) {
+    refreshPlaneCenter(Math.sin(elapsed * 0.4) * 0.02);
     imagePlane.position.copy(cameraSystem.planeCenter);
-    imagePlane.position.y = cameraSystem.planeCenter.y + Math.sin(elapsed * 0.4) * 0.02;
     syncCameraSystem();
     updateLessonCamera();
     imagePlaneFrame.position.copy(imagePlane.position);
