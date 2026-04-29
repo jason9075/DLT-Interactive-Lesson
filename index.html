@@ -608,6 +608,44 @@
       flex-shrink: 0;
     }
 
+    .hover-card {
+      position: absolute;
+      left: 1rem;
+      bottom: 1rem;
+      min-width: 180px;
+      max-width: min(280px, calc(100% - 2rem));
+      padding: 0.8rem 0.9rem;
+      border-radius: 14px;
+      background: rgba(26, 30, 38, 0.92);
+      border: 1px solid rgba(136, 192, 208, 0.18);
+      backdrop-filter: blur(12px);
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 120ms var(--ease), transform 120ms var(--ease);
+    }
+
+    .hover-card.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .hover-card strong {
+      display: block;
+      margin-bottom: 0.3rem;
+      font-size: 0.78rem;
+      color: var(--n8);
+      letter-spacing: 0.03em;
+    }
+
+    .hover-card p {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      line-height: 1.55;
+      color: var(--n5);
+      white-space: pre-line;
+    }
+
     /* ── Notes grid ──────────────────────────────── */
     .notes-grid {
       display: grid;
@@ -788,6 +826,10 @@
               <div class="legend-item"><span class="legend-dot" style="background:#EBCB8B"></span><span id="legend-camera"></span></div>
               <div class="legend-item"><span class="legend-dot" style="background:#A3BE8C"></span><span id="legend-projection"></span></div>
             </section>
+          </div>
+          <div id="hover-card" class="hover-card" aria-live="polite">
+            <strong id="hover-title"></strong>
+            <p id="hover-body"></p>
           </div>
         </div>
       </section>

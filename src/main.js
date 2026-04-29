@@ -52,6 +52,9 @@ const ui = {
   warningTitle: document.getElementById('warning-title'),
   warningBody: document.getElementById('warning-body'),
   canvas: document.getElementById('canvas'),
+  hoverCard: document.getElementById('hover-card'),
+  hoverTitle: document.getElementById('hover-title'),
+  hoverBody: document.getElementById('hover-body'),
 };
 
 const course = {
@@ -487,6 +490,7 @@ controls.rotateSpeed = 0.75;
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 let pointerDown = null;
+let hoverTarget = null;
 
 const ambientLight = new THREE.AmbientLight(0x8fbcbb, 0.6);
 scene.add(ambientLight);
@@ -527,9 +531,11 @@ world.add(projectionPointsGroup);
 world.add(raysGroup);
 world.add(matrixGuideGroup);
 
-const controlPointGeometry = new THREE.SphereGeometry(0.11, 18, 18);
+const CONTROL_POINT_RADIUS = 0.11;
+const PROJECTION_POINT_RADIUS = 0.08;
+const controlPointGeometry = new THREE.SphereGeometry(CONTROL_POINT_RADIUS, 18, 18);
 const controlPointMaterial = new THREE.MeshStandardMaterial({ color: 0xbf616a, emissive: 0x401417, roughness: 0.3, metalness: 0.1 });
-const projectionPointGeometry = new THREE.SphereGeometry(0.08, 16, 16);
+const projectionPointGeometry = new THREE.SphereGeometry(PROJECTION_POINT_RADIUS, 16, 16);
 const projectionPointMaterial = new THREE.MeshStandardMaterial({ color: 0xa3be8c, emissive: 0x22361c, roughness: 0.3, metalness: 0.05 });
 
 const cameraSystem = {
@@ -585,6 +591,8 @@ cameraRig.position.copy(cameraSystem.rigPosition);
 world.add(cameraRig);
 cameraBody.userData.isCameraToggle = true;
 lens.userData.isCameraToggle = true;
+cameraBody.userData.hoverKind = 'camera';
+lens.userData.hoverKind = 'camera';
 
 const frustumMaterial = new THREE.LineBasicMaterial({ color: 0xebcb8b, transparent: true, opacity: 0.72 });
 const frustumSegments = new THREE.LineSegments(new THREE.BufferGeometry(), frustumMaterial);
@@ -606,18 +614,76 @@ const matrixGuideMaterial = new THREE.LineDashedMaterial({
 
 const pointPairs = [];
 const projectedUv = [];
+const cameraHoverMaterials = [
+  { mesh: cameraBody, emissive: 0x8fbcbb, intensity: 0.55 },
+  { mesh: lens, emissive: 0x88c0d0, intensity: 0.8 },
+];
 
 function pseudoNoise(seed) {
   const value = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
   return value - Math.floor(value);
 }
 
-function worldPointAt(index, total, planar) {
+function formatVector(vector) {
+  return `x: ${vector.x.toFixed(2)}\ny: ${vector.y.toFixed(2)}\nz: ${vector.z.toFixed(2)}`;
+}
+
+function setHoverCard(title, body) {
+  ui.hoverTitle.textContent = title;
+  ui.hoverBody.textContent = body;
+  ui.hoverCard.classList.add('visible');
+}
+
+function clearHoverCard() {
+  ui.hoverCard.classList.remove('visible');
+}
+
+function setCameraHighlight(isActive) {
+  cameraHoverMaterials.forEach(({ mesh, emissive, intensity }) => {
+    mesh.material.emissive.setHex(isActive ? emissive : 0x000000);
+    mesh.material.emissiveIntensity = isActive ? intensity : 1;
+  });
+}
+
+function clearHoverTarget() {
+  hoverTarget = null;
+  setCameraHighlight(false);
+  clearHoverCard();
+  ui.canvas.style.cursor = state.cameraPov ? 'default' : 'grab';
+}
+
+function hoverInfoForObject(object) {
+  if (!object) {
+    return null;
+  }
+  if (object.userData.hoverKind === 'camera') {
+    return { kind: 'camera', title: 'Camera', body: 'Camera POV' };
+  }
+
+  const position = world.localToWorld(object.position.clone());
+  if (object.userData.hoverKind === 'control') {
+    return {
+      kind: 'control',
+      title: `Control Point ${object.userData.pointIndex + 1}`,
+      body: formatVector(position),
+    };
+  }
+  if (object.userData.hoverKind === 'projection') {
+    return {
+      kind: 'projection',
+      title: `Image Point ${object.userData.pointIndex + 1}`,
+      body: formatVector(position),
+    };
+  }
+  return null;
+}
+
+function baseWorldPointAt(index, total) {
   const ring = Math.floor(index / 4);
   const local = index % 4;
   const radius = 1 + ring * 0.42;
   const angle = (local / 4) * Math.PI * 2 + ring * 0.35;
-  const height = planar ? -0.15 + ring * 0.01 : -0.35 + local * 0.28 - ring * 0.08;
+  const height = -0.35 + local * 0.28 - ring * 0.08;
   return new THREE.Vector3(
     -1.85 + Math.cos(angle) * radius,
     height,
@@ -625,10 +691,36 @@ function worldPointAt(index, total, planar) {
   );
 }
 
+function projectWorldPointToPlane(point) {
+  const pointWorld = world.localToWorld(point.clone());
+  const centerWorld = opticalCenter.getWorldPosition(new THREE.Vector3());
+  const planeWorld = imagePlane.getWorldPosition(new THREE.Vector3());
+  const planeNormal = planeWorld.clone().sub(centerWorld).normalize();
+  const rayDirection = pointWorld.clone().sub(centerWorld);
+  const denominator = planeNormal.dot(rayDirection);
+
+  if (Math.abs(denominator) < 1e-6) {
+    return point.clone();
+  }
+
+  const t = planeNormal.dot(planeWorld.clone().sub(centerWorld)) / denominator;
+  const planePointWorld = centerWorld.clone().add(rayDirection.multiplyScalar(t));
+  return world.worldToLocal(planePointWorld);
+}
+
+function worldPointAt(index, total, planar) {
+  const point = baseWorldPointAt(index, total);
+  return planar ? projectWorldPointToPlane(point) : point;
+}
+
 function ensurePairs(count) {
   while (pointPairs.length < count) {
     const control = new THREE.Mesh(controlPointGeometry, controlPointMaterial.clone());
     const projection = new THREE.Mesh(projectionPointGeometry, projectionPointMaterial.clone());
+    control.userData.hoverKind = 'control';
+    control.userData.pointIndex = pointPairs.length;
+    projection.userData.hoverKind = 'projection';
+    projection.userData.pointIndex = pointPairs.length;
     controlPointsGroup.add(control);
     projectionPointsGroup.add(projection);
 
@@ -694,6 +786,30 @@ function setPointerFromEvent(event) {
   const rect = ui.canvas.getBoundingClientRect();
   pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+}
+
+function updateHoverTarget(event) {
+  setPointerFromEvent(event);
+  const hoverables = [
+    ...controlPointsGroup.children.filter((mesh) => mesh.visible),
+    ...projectionPointsGroup.children.filter((mesh) => mesh.visible),
+  ];
+  if (!state.cameraPov) {
+    hoverables.push(cameraBody, lens);
+  }
+  raycaster.setFromCamera(pointer, activeCamera());
+  const hit = raycaster.intersectObjects(hoverables, false)[0];
+  const next = hoverInfoForObject(hit?.object ?? null);
+
+  if (!next) {
+    clearHoverTarget();
+    return;
+  }
+
+  hoverTarget = next;
+  setCameraHighlight(next.kind === 'camera');
+  setHoverCard(next.title, next.body);
+  ui.canvas.style.cursor = next.kind === 'camera' ? 'pointer' : 'crosshair';
 }
 
 function toggleCameraPov() {
@@ -786,7 +902,7 @@ function projectToImagePlane(point, index) {
   const planePointWorld = new THREE.Vector3(planeX, planeY, 0.01).applyMatrix4(imagePlane.matrixWorld);
   const planePoint = world.worldToLocal(planePointWorld);
   const center = world.worldToLocal(centerWorld.clone());
-  return { planePoint, center };
+  return { planePoint, center, depth };
 }
 
 function updatePointCloud() {
@@ -803,12 +919,19 @@ function updatePointCloud() {
 
     const point = worldPointAt(i, state.pointCount, state.planar);
     pointPairs[i].control.position.copy(point);
-    pointPairs[i].control.material.color.setHex(i === state.stepIndex % state.pointCount ? 0xd08770 : 0xbf616a);
-    pointPairs[i].control.material.emissive.setHex(i === state.stepIndex % state.pointCount ? 0x3f1205 : 0x401417);
+    pointPairs[i].control.material.color.setHex(0xbf616a);
+    pointPairs[i].control.material.emissive.setHex(0x401417);
 
-    const { planePoint, center } = projectToImagePlane(point, i);
+    const { planePoint, center, depth } = projectToImagePlane(point, i);
     pointPairs[i].projection.position.copy(planePoint);
     pointPairs[i].projection.material.color.setHex(0xa3be8c);
+    const projectionScale = THREE.MathUtils.clamp(
+      (CONTROL_POINT_RADIUS * planeMetrics.distance) / (PROJECTION_POINT_RADIUS * depth),
+      0.45,
+      2.4
+    );
+    pointPairs[i].projection.userData.baseScale = projectionScale;
+    pointPairs[i].projection.scale.setScalar(projectionScale);
     setLinePoints(pointPairs[i].ray, center, planePoint);
   }
 }
@@ -960,7 +1083,8 @@ function updateVisualState() {
     mesh.scale.setScalar(flags.showMetrics ? 1.05 : 1);
   });
   projectionPointsGroup.children.forEach((mesh) => {
-    mesh.scale.setScalar(flags.emphasizeSolve ? 1.35 : 1);
+    const baseScale = mesh.userData.baseScale ?? 1;
+    mesh.scale.setScalar(baseScale * (flags.emphasizeSolve ? 1.35 : 1));
     mesh.material.emissive.setHex(flags.emphasizeSolve ? 0x36551d : 0x22361c);
   });
   raysGroup.children.forEach((line) => {
@@ -976,10 +1100,16 @@ function updateVisualState() {
     material.opacity = state.planar ? 0.65 : 0.28;
     material.transparent = true;
   });
+  if (state.cameraPov) {
+    clearHoverTarget();
+  } else if (hoverTarget?.kind !== 'camera') {
+    setCameraHighlight(false);
+  }
 }
 
 function render() {
   const texts = course[state.language];
+  clearHoverTarget();
   refreshPlaneCenter();
   updateImagePlaneGeometry();
   imagePlane.position.copy(cameraSystem.planeCenter);
@@ -1056,6 +1186,10 @@ ui.canvas.addEventListener('pointerdown', (event) => {
   pointerDown = { x: event.clientX, y: event.clientY };
 });
 
+ui.canvas.addEventListener('pointermove', (event) => {
+  updateHoverTarget(event);
+});
+
 ui.canvas.addEventListener('pointerup', (event) => {
   if (!pointerDown) {
     return;
@@ -1065,6 +1199,10 @@ ui.canvas.addEventListener('pointerup', (event) => {
   if (moved <= 6) {
     tryToggleCameraPov(event);
   }
+});
+
+ui.canvas.addEventListener('pointerleave', () => {
+  clearHoverTarget();
 });
 
 window.addEventListener('resize', resize);
