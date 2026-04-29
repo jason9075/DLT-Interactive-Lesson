@@ -1,11 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>gfx-lab</title>
+  <title>DLT Interactive Lesson</title>
 
-  <!-- KaTeX -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" />
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"
@@ -13,20 +12,9 @@
             delimiters: [
               {left: '$$', right: '$$', display: true},
               {left: '$', right: '$', display: false}
-            ],
-            macros: {
-              '\\R': '\\mathbb{R}',
-              '\\vec': '\\mathbf{#1}',
-              '\\mat': '\\mathbf{#1}'
-            }
+            ]
           });"></script>
 
-  <!-- Prism.js (Nord theme) — syntax highlighting for modal code blocks -->
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/prism-themes@1.9.0/themes/prism-nord.css" />
-  <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/prism.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/prismjs@1.29.0/components/prism-javascript.min.js"></script>
-
-  <!-- Import Maps for Three.js (ESM) -->
   <script type="importmap">
   {
     "imports": {
@@ -37,177 +25,777 @@
   </script>
 
   <style>
-    /* Nord colour palette */
+    /* ── Nord tokens ─────────────────────────────── */
     :root {
-      --nord0:  #2E3440;
-      --nord1:  #3B4252;
-      --nord2:  #434C5E;
-      --nord3:  #4C566A;
-      --nord4:  #D8DEE9;
-      --nord5:  #E5E9F0;
-      --nord6:  #ECEFF4;
-      --nord7:  #8FBCBB;
-      --nord8:  #88C0D0;
-      --nord9:  #81A1C1;
-      --nord10: #5E81AC;
-      --nord11: #BF616A;
-      --nord12: #D08770;
-      --nord13: #EBCB8B;
-      --nord14: #A3BE8C;
-      --nord15: #B48EAD;
+      --n0:  #2E3440; --n1:  #3B4252; --n2:  #434C5E; --n3:  #4C566A;
+      --n4:  #D8DEE9; --n5:  #E5E9F0; --n6:  #ECEFF4;
+      --n7:  #8FBCBB; --n8:  #88C0D0; --n9:  #81A1C1; --n10: #5E81AC;
+      --n11: #BF616A; --n12: #D08770; --n13: #EBCB8B; --n14: #A3BE8C;
+
+      --surf-page:  rgba(30, 34, 42, 0.99);
+      --surf-panel: rgba(42, 48, 62, 0.92);
+      --surf-card:  rgba(55, 63, 80, 0.88);
+      --surf-raised: rgba(68, 77, 97, 0.70);
+      --surf-deep:  rgba(26, 30, 38, 0.92);
+      --border:   rgba(216, 222, 233, 0.09);
+      --border-hi: rgba(136, 192, 208, 0.36);
+
+      --font-sans: "Inter", "Noto Sans TC", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+
+      --ease: cubic-bezier(.25,.46,.45,.94);
     }
 
-    * { margin: 0; padding: 0; box-sizing: border-box; }
+    /* ── Reset ───────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { color-scheme: dark; font-size: 16px; -webkit-text-size-adjust: 100%; }
+    a { color: inherit; }
+    button, select, input { font: inherit; }
 
+    /* ── Page ────────────────────────────────────── */
     body {
-      background: var(--nord0);
-      color: var(--nord4);
-      font-family: 'JetBrains Mono', monospace, sans-serif;
+      min-height: 100vh;
+      font-family: var(--font-sans);
+      font-size: 0.9375rem;
+      line-height: 1.6;
+      color: var(--n4);
+      background:
+        radial-gradient(ellipse 70% 40% at 10% 0%, rgba(94, 129, 172, 0.22), transparent),
+        radial-gradient(ellipse 50% 35% at 90% 5%, rgba(136, 192, 208, 0.14), transparent),
+        linear-gradient(160deg, #252b37 0%, #2a3040 55%, #222834 100%);
+    }
+
+    /* ── Layout shell ────────────────────────────── */
+    .app-shell {
+      width: min(1520px, calc(100vw - 2.5rem));
+      margin: 1.25rem auto;
+      display: grid;
+      grid-template-columns: 420px minmax(0, 1fr);
+      gap: 1.25rem;
+      align-items: start;
+    }
+
+    /* ── Shared panel ────────────────────────────── */
+    .panel {
+      border: 1px solid var(--border);
+      background: var(--surf-panel);
+      backdrop-filter: blur(20px) saturate(1.4);
+      border-radius: 24px;
+      box-shadow: 0 4px 16px rgba(0,0,0,.28), 0 20px 56px rgba(0,0,0,.22);
+    }
+
+    /* ── Sidebar ─────────────────────────────────── */
+    .sidebar {
+      position: sticky;
+      top: 1.25rem;
+      padding: 1.5rem;
       display: flex;
       flex-direction: column;
+      gap: 1.25rem;
+      max-height: calc(100vh - 2.5rem);
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: var(--n3) transparent;
+    }
+
+    .sidebar::-webkit-scrollbar { width: 4px; }
+    .sidebar::-webkit-scrollbar-track { background: transparent; }
+    .sidebar::-webkit-scrollbar-thumb { background: var(--n3); border-radius: 4px; }
+
+    /* ── Hero ────────────────────────────────────── */
+    .hero { display: grid; gap: 0.75rem; }
+
+    .badge-row { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+
+    .eyebrow {
+      display: inline-flex;
       align-items: center;
-      min-height: 100vh;
+      gap: 0.4rem;
+      border-radius: 999px;
+      padding: 0.3rem 0.75rem;
+      background: rgba(136, 192, 208, 0.12);
+      border: 1px solid rgba(136, 192, 208, 0.18);
+      color: var(--n8);
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
     }
 
-    canvas { display: block; }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.28rem 0.7rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surf-card);
+      color: var(--n5);
+      font-size: 0.78rem;
+      cursor: pointer;
+      transition: border-color 120ms var(--ease), background 120ms var(--ease);
+    }
+    .chip:hover { border-color: var(--border-hi); background: var(--surf-raised); }
 
-    #info {
-      position: absolute;
-      top: 1rem;
-      left: 1rem;
-      color: var(--nord8);
-      font-size: 0.85rem;
+    .hero h1 {
+      font-size: clamp(1.6rem, 2.4vw, 2.4rem);
+      font-weight: 700;
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+      color: var(--n6);
     }
 
-    #toolbar {
-      position: fixed;
-      top: 1rem;
-      left: 50%;
-      transform: translateX(-50%);
+    .hero-lead {
+      font-size: 0.9rem;
+      line-height: 1.65;
+      color: var(--n4);
+    }
+
+    /* ── Divider ─────────────────────────────────── */
+    .section-divider {
+      height: 1px;
+      background: var(--border);
+      border: none;
+      margin: 0;
+    }
+
+    /* ── Lesson card ─────────────────────────────── */
+    .lesson-card {
       display: flex;
-      gap: 0.75rem;
+      flex-direction: column;
+      gap: 1rem;
+      padding: 1.25rem;
+      border-radius: 18px;
+      background: var(--surf-card);
+      border: 1px solid var(--border);
+    }
+
+    .lesson-step-meta {
+      display: flex;
       align-items: center;
-      padding: 0.75rem 1rem;
-      border: 1px solid var(--nord3);
+      gap: 0.5rem;
+    }
+
+    #lesson-step-badge {
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--n8);
+      background: rgba(136, 192, 208, 0.1);
+      border: 1px solid rgba(136, 192, 208, 0.18);
       border-radius: 999px;
-      background: rgba(59, 66, 82, 0.88);
-      backdrop-filter: blur(10px);
-      z-index: 20;
+      padding: 0.25rem 0.65rem;
     }
 
-    #toolbar label,
-    #toolbar select,
-    #toolbar button {
-      font: inherit;
+    .lesson-card h2 {
+      font-size: 1.05rem;
+      font-weight: 600;
+      line-height: 1.35;
+      color: var(--n6);
+      letter-spacing: -0.01em;
     }
 
-    #toolbar select,
-    #toolbar button,
-    .modal-toggle {
-      border: 1px solid var(--nord3);
-      border-radius: 999px;
-      background: var(--nord1);
-      color: var(--nord6);
-      padding: 0.45rem 0.8rem;
+    .lesson-objective {
+      padding: 0.85rem 1rem;
+      border-left: 3px solid var(--n8);
+      background: rgba(136, 192, 208, 0.07);
+      border-radius: 0 12px 12px 0;
+      color: var(--n5);
+      font-size: 0.875rem;
+      line-height: 1.65;
     }
 
-    .icon-button {
-      font-size: 1.1rem;
-      line-height: 1;
+    .lesson-copy { display: flex; flex-direction: column; gap: 0.6rem; }
+    .lesson-copy p { font-size: 0.875rem; color: var(--n4); line-height: 1.7; }
+
+    .takeaway {
+      padding: 0.8rem 1rem;
+      border-radius: 12px;
+      background: rgba(163, 190, 140, 0.08);
+      border: 1px solid rgba(163, 190, 140, 0.18);
+    }
+    .takeaway p { font-size: 0.85rem; color: var(--n14); line-height: 1.65; }
+    .takeaway strong { color: var(--n14); font-weight: 600; }
+
+    /* ── Nav buttons ─────────────────────────────── */
+    .lesson-nav {
+      display: flex;
+      gap: 0.6rem;
+      justify-content: space-between;
+      padding-top: 0.25rem;
+    }
+
+    .nav-button {
+      flex: 1;
+      padding: 0.6rem 1rem;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surf-raised);
+      color: var(--n5);
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 140ms var(--ease), border-color 140ms var(--ease), transform 100ms;
+      text-align: center;
+    }
+    .nav-button:hover:not([disabled]) {
+      background: rgba(136, 192, 208, 0.12);
+      border-color: var(--border-hi);
+      transform: translateY(-1px);
+    }
+    .nav-button:last-child {
+      background: rgba(136, 192, 208, 0.14);
+      border-color: rgba(136, 192, 208, 0.28);
+      color: var(--n8);
+    }
+    .nav-button:last-child:hover:not([disabled]) {
+      background: rgba(136, 192, 208, 0.22);
+      border-color: rgba(136, 192, 208, 0.50);
+    }
+    .nav-button[disabled] { opacity: 0.35; cursor: not-allowed; transform: none; }
+
+    /* ── Formula card ────────────────────────────── */
+    .formula-card {
+      padding: 1.1rem 1.25rem;
+      border-radius: 18px;
+      background: var(--surf-deep);
+      border: 1px solid rgba(94, 129, 172, 0.22);
+    }
+
+    .formula-card h3 {
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--n9);
+      margin-bottom: 0.75rem;
+    }
+
+    .formula-body {
+      font-family: var(--font-mono);
+      font-size: 0.88rem;
+      color: var(--n5);
+      line-height: 1.7;
+      overflow-x: auto;
+    }
+
+    .formula-body p { margin-bottom: 0.3rem; }
+    .formula-body p:last-child { margin-bottom: 0; }
+    .formula-body .katex-display { margin: 0.5rem 0 0.75rem; }
+
+    /* ── Controls card ───────────────────────────── */
+    .controls {
+      padding: 1.1rem 1.25rem;
+      border-radius: 18px;
+      background: var(--surf-card);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+    }
+
+    .controls h3 {
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--n7);
+    }
+
+    .control-note {
+      font-size: 0.82rem;
+      color: rgba(216, 222, 233, 0.55);
+      line-height: 1.55;
+      margin-top: -0.4rem;
+    }
+
+    .control-row {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .control-stack {
+      flex: 1;
+      min-width: 0;
+      display: grid;
+      gap: 0.35rem;
+    }
+
+    .control-stack label {
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--n5);
+    }
+
+    .control-stack input[type="range"] {
+      width: 100%;
+      height: 4px;
+      accent-color: var(--n8);
       cursor: pointer;
     }
 
-    #math-modal[hidden] {
-      display: none;
+    .control-stack output {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--n13);
+      font-weight: 500;
     }
 
-    #math-modal {
-      position: fixed;
-      inset: 0;
+    .switch-row {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      font-size: 0.85rem;
+      color: var(--n5);
+      cursor: pointer;
+    }
+
+    .switch-row input {
+      width: 1rem;
+      height: 1rem;
+      accent-color: var(--n11);
+      cursor: pointer;
+    }
+
+    .ghost-button {
+      padding: 0.5rem 1rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surf-raised);
+      color: var(--n4);
+      font-size: 0.82rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 120ms, border-color 120ms, transform 100ms;
+      white-space: nowrap;
+    }
+    .ghost-button:hover {
+      background: var(--surf-card);
+      border-color: var(--border-hi);
+      transform: translateY(-1px);
+    }
+
+    /* ── Metric grid ─────────────────────────────── */
+    .metric-grid {
       display: grid;
-      place-items: center;
-      background: rgba(46, 52, 64, 0.78);
-      z-index: 50;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0.5rem;
     }
 
-    .modal-panel {
-      width: min(720px, calc(100vw - 2rem));
-      max-height: calc(100vh - 2rem);
-      overflow: auto;
-      background: var(--nord1);
-      border: 1px solid var(--nord3);
-      border-radius: 20px;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+    .metric-card {
+      padding: 0.85rem 0.9rem;
+      border-radius: 14px;
+      background: var(--surf-deep);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .metric-card p {
+      font-size: 0.72rem;
+      font-weight: 500;
+      letter-spacing: 0.03em;
+      color: var(--n3);
+      text-transform: uppercase;
+    }
+
+    .metric-card strong {
+      font-family: var(--font-mono);
+      font-size: 1.3rem;
+      font-weight: 600;
+      color: var(--n6);
+      letter-spacing: -0.01em;
+    }
+
+    /* ── Timeline ────────────────────────────────── */
+    .timeline { display: flex; flex-direction: column; gap: 0.35rem; }
+
+    .timeline-button {
+      width: 100%;
+      text-align: left;
+      padding: 0.75rem 1rem;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--n4);
+      cursor: pointer;
+      transition: background 120ms var(--ease), border-color 120ms var(--ease);
+      display: flex;
+      align-items: baseline;
+      gap: 0.6rem;
+    }
+
+    .timeline-button strong {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--n5);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .timeline-button span {
+      font-size: 0.8rem;
+      color: var(--n3);
+      line-height: 1.4;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .timeline-button:hover {
+      background: var(--surf-raised);
+      border-color: var(--border);
+    }
+
+    .timeline-button.active {
+      background: rgba(136, 192, 208, 0.10);
+      border-color: rgba(136, 192, 208, 0.28);
+    }
+    .timeline-button.active strong { color: var(--n8); }
+    .timeline-button.active span { color: var(--n4); }
+
+    /* ── Stage column ────────────────────────────── */
+    .stage-column { display: grid; gap: 1.25rem; }
+
+    .stage-panel {
       padding: 1.25rem;
+      display: grid;
+      gap: 1.1rem;
     }
 
-    .modal-header {
+    .stage-header {
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: flex-start;
       gap: 1rem;
-      margin-bottom: 1rem;
+      flex-wrap: wrap;
     }
 
-    .modal-header h2 {
-      font-size: 1rem;
-      color: var(--nord8);
+    .stage-header h2 {
+      font-size: 1.2rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--n6);
     }
 
-    .modal-actions {
-      display: flex;
-      gap: 0.5rem;
-      align-items: center;
+    .stage-header p {
+      font-size: 0.875rem;
+      color: var(--n4);
+      margin-top: 0.3rem;
+      line-height: 1.65;
+      max-width: 68ch;
     }
 
-    .modal-body {
+    .header-actions { display: flex; align-items: center; gap: 0.6rem; }
+
+    /* ── Canvas stage ────────────────────────────── */
+    .stage-view {
+      position: relative;
+      min-height: 640px;
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background:
+        radial-gradient(ellipse 40% 30% at 22% 18%, rgba(136, 192, 208, 0.12), transparent),
+        linear-gradient(180deg, rgba(42, 48, 60, 0.9), rgba(30, 35, 46, 0.98));
+    }
+
+    #canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      cursor: grab;
+    }
+    #canvas:active { cursor: grabbing; }
+
+    /* ── Canvas overlay cards ────────────────────── */
+    .stage-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      padding: 1rem;
       display: grid;
-      gap: 0.85rem;
-      line-height: 1.7;
-      color: var(--nord5);
+      grid-template-columns: minmax(170px, 260px) minmax(160px, 240px);
+      justify-content: space-between;
+      align-content: space-between;
+      gap: 1rem;
     }
 
-    .modal-body pre[class*="language-"] {
-      border-radius: 8px;
-      overflow-x: auto;
-      font-size: 0.82rem;
-      margin: 0;
+    .status-card {
+      pointer-events: auto;
+      padding: 0.85rem 1rem;
+      border-radius: 14px;
+      background: rgba(26, 30, 38, 0.88);
+      border: 1px solid rgba(216, 222, 233, 0.10);
+      backdrop-filter: blur(12px);
+    }
+
+    .status-card h3 {
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--n8);
+      margin-bottom: 0.6rem;
+    }
+
+    .status-card ul {
+      list-style: none;
+      display: grid;
+      gap: 0.4rem;
+    }
+
+    .status-card li {
+      font-size: 0.8rem;
+      color: var(--n4);
+      line-height: 1.45;
+    }
+
+    .status-card li strong {
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      color: var(--n13);
+      text-transform: uppercase;
+      display: block;
+      margin-bottom: 0.05rem;
+    }
+
+    /* ── Status pill ─────────────────────────────── */
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      border-radius: 999px;
+      padding: 0.35rem 0.8rem;
+      font-size: 0.78rem;
+      font-weight: 500;
+      background: rgba(26, 30, 38, 0.88);
+      border: 1px solid var(--border);
+      color: var(--n14);
+    }
+    .status-pill::before {
+      content: '';
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--n14);
+      flex-shrink: 0;
+    }
+    .status-pill.warning { color: var(--n13); border-color: rgba(235, 203, 139, 0.25); }
+    .status-pill.warning::before { background: var(--n13); }
+    .status-pill.danger  { color: var(--n11); border-color: rgba(191, 97, 106, 0.30); }
+    .status-pill.danger::before  { background: var(--n11); }
+
+    /* ── Legend overlay ──────────────────────────── */
+    .legend { display: flex; flex-direction: column; gap: 0.45rem; }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      font-size: 0.8rem;
+      color: var(--n4);
+    }
+
+    .legend-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* ── Notes grid ──────────────────────────────── */
+    .notes-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1.25rem;
+    }
+
+    .summary-card {
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+
+    .summary-card:first-child {
+      border-top: 3px solid var(--n8);
+    }
+
+    .summary-card:last-child {
+      border-top: 3px solid var(--n11);
+    }
+
+    .summary-card h3 {
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .summary-card:first-child h3 { color: var(--n8); }
+    .summary-card:last-child  h3 { color: var(--n11); }
+
+    .summary-card p {
+      font-size: 0.875rem;
+      color: var(--n4);
+      line-height: 1.7;
+    }
+
+    /* ── Responsive ──────────────────────────────── */
+    @media (max-width: 1180px) {
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar { position: static; max-height: none; }
+    }
+
+    @media (max-width: 840px) {
+      .stage-overlay,
+      .notes-grid,
+      .metric-grid { grid-template-columns: 1fr; }
+      .stage-view { min-height: 520px; }
+      .stage-header,
+      .control-row { flex-direction: column; align-items: stretch; }
+      .lesson-nav { flex-direction: row; }
+    }
+
+    @media (max-width: 600px) {
+      .app-shell { width: calc(100vw - 1.5rem); margin: 0.75rem auto; }
+      .sidebar, .stage-panel { padding: 1rem; }
+      .hero h1 { font-size: 1.6rem; }
+      .stage-view { min-height: 440px; }
+      .lesson-nav { flex-direction: column; }
     }
   </style>
 </head>
 <body>
-  <!-- GitHub Ribbon：將 href 替換為你的 repo URL -->
-  <!-- 顏色可換：forkme_right_red_aa0000 / forkme_right_green_007200 / forkme_right_darkblue_121621 -->
-  <a href="https://github.com/YOUR_USERNAME/YOUR_REPO" target="_blank" rel="noopener">
-    <img loading="lazy" decoding="async" width="149" height="149"
-         style="position:fixed;top:0;right:0;border:0;z-index:9999;"
-         src="https://github.blog/wp-content/uploads/2008/12/forkme_right_darkblue_121621.png"
-         alt="Fork me on GitHub">
-  </a>
-
-  <div id="info">gfx-lab | Three.js + KaTeX + Nord</div>
-  <div id="toolbar" aria-label="Tool controls">
-    <label for="render-mode">Render Mode</label>
-    <select id="render-mode">
-      <option value="wireframe">Wireframe</option>
-      <option value="solid">Solid</option>
-    </select>
-    <button id="pause-button" type="button">Pause Rotation</button>
-    <button id="open-math" class="icon-button" type="button" aria-haspopup="dialog" aria-controls="math-modal" aria-label="Explain the math">💡</button>
-  </div>
-  <canvas id="canvas"></canvas>
-
-  <div id="math-modal" role="dialog" aria-modal="true" aria-labelledby="math-title" hidden>
-    <div class="modal-panel">
-      <div class="modal-header">
-        <h2 id="math-title">Math Behind the Scene</h2>
-        <div class="modal-actions">
-          <button id="language-toggle" class="modal-toggle" type="button">Eng/中</button>
-          <button id="close-math" class="modal-toggle" type="button" aria-label="Close">Close</button>
+  <div class="app-shell">
+    <aside class="sidebar panel">
+      <section class="hero">
+        <div class="badge-row">
+          <span class="eyebrow">Interactive Course</span>
+          <button id="language-toggle" class="chip" type="button">中文 / EN</button>
         </div>
-      </div>
-      <div id="math-content" class="modal-body"></div>
-    </div>
+        <div>
+          <h1 id="hero-title">Direct Linear Transform</h1>
+          <p id="hero-lead" class="hero-lead"></p>
+        </div>
+      </section>
+
+      <section class="lesson-card">
+        <div class="badge-row">
+          <span id="lesson-step-badge" class="eyebrow"></span>
+        </div>
+        <div>
+          <h2 id="lesson-title"></h2>
+        </div>
+        <p id="lesson-objective" class="lesson-objective"></p>
+        <div id="lesson-copy" class="lesson-copy"></div>
+        <div id="lesson-takeaway" class="takeaway"></div>
+        <div class="lesson-nav">
+          <button id="prev-step" class="nav-button" type="button">Previous</button>
+          <button id="next-step" class="nav-button" type="button">Next</button>
+        </div>
+      </section>
+
+      <section class="formula-card">
+        <h3 id="formula-title"></h3>
+        <div id="formula-body" class="formula-body"></div>
+      </section>
+
+      <section class="controls">
+        <h3 id="controls-title"></h3>
+        <p id="controls-note" class="control-note"></p>
+        <div class="control-row">
+          <div class="control-stack">
+            <label id="points-label" for="point-count"></label>
+            <input id="point-count" type="range" min="4" max="12" step="1" value="6" />
+            <output id="point-count-value" for="point-count">6</output>
+          </div>
+        </div>
+        <div class="control-row">
+          <div class="control-stack">
+            <label id="noise-label" for="noise-level"></label>
+            <input id="noise-level" type="range" min="0" max="8" step="1" value="1" />
+            <output id="noise-level-value" for="noise-level">1 px</output>
+          </div>
+        </div>
+        <div class="control-row">
+          <label class="switch-row" for="planar-toggle">
+            <input id="planar-toggle" type="checkbox" />
+            <span id="planar-label"></span>
+          </label>
+          <button id="spin-toggle" class="ghost-button" type="button">Pause Scene</button>
+        </div>
+        <div class="metric-grid">
+          <article class="metric-card">
+            <p id="metric-unknowns-label"></p>
+            <strong id="metric-unknowns-value">11</strong>
+          </article>
+          <article class="metric-card">
+            <p id="metric-equations-label"></p>
+            <strong id="metric-equations-value">12</strong>
+          </article>
+          <article class="metric-card">
+            <p id="metric-stability-label"></p>
+            <strong id="metric-stability-value"></strong>
+          </article>
+          <article class="metric-card">
+            <p id="metric-quality-label"></p>
+            <strong id="metric-quality-value"></strong>
+          </article>
+        </div>
+      </section>
+
+      <section>
+        <div id="timeline" class="timeline"></div>
+      </section>
+    </aside>
+
+    <main class="stage-column">
+      <section class="stage-panel panel">
+        <div class="stage-header">
+          <div>
+            <h2 id="stage-title"></h2>
+            <p id="stage-description"></p>
+          </div>
+          <div class="header-actions">
+            <span id="status-pill" class="status-pill"></span>
+          </div>
+        </div>
+
+        <div class="stage-view">
+          <canvas id="canvas"></canvas>
+          <div class="stage-overlay">
+            <section class="status-card">
+              <h3 id="status-title"></h3>
+              <ul id="status-list"></ul>
+            </section>
+            <section class="status-card legend">
+              <h3 id="legend-title"></h3>
+              <div class="legend-item"><span class="legend-dot" style="background:#BF616A"></span><span id="legend-points"></span></div>
+              <div class="legend-item"><span class="legend-dot" style="background:#88C0D0"></span><span id="legend-rays"></span></div>
+              <div class="legend-item"><span class="legend-dot" style="background:#EBCB8B"></span><span id="legend-camera"></span></div>
+              <div class="legend-item"><span class="legend-dot" style="background:#A3BE8C"></span><span id="legend-projection"></span></div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <section class="notes-grid">
+        <article class="summary-card panel">
+          <h3 id="concept-title"></h3>
+          <p id="concept-body"></p>
+        </article>
+        <article class="summary-card panel">
+          <h3 id="warning-title"></h3>
+          <p id="warning-body"></p>
+        </article>
+      </section>
+    </main>
   </div>
 
   <script type="module" src="./src/main.js"></script>
