@@ -457,6 +457,7 @@ const state = {
   noiseLevel: Number(ui.noiseLevel.value),
   planeDistanceScale: Number(ui.planeDistance.value) / 100,
   planar: ui.planarToggle.checked,
+  planarBlend: ui.planarToggle.checked ? 1 : 0,
   isSpinning: false,
   cameraPov: false,
 };
@@ -525,11 +526,9 @@ world.add(worldLabelRing);
 const controlPointsGroup = new THREE.Group();
 const projectionPointsGroup = new THREE.Group();
 const raysGroup = new THREE.Group();
-const matrixGuideGroup = new THREE.Group();
 world.add(controlPointsGroup);
 world.add(projectionPointsGroup);
 world.add(raysGroup);
-world.add(matrixGuideGroup);
 
 const CONTROL_POINT_RADIUS = 0.11;
 const PROJECTION_POINT_RADIUS = 0.08;
@@ -603,14 +602,6 @@ imagePlaneFrame.position.copy(imagePlane.position);
 imagePlaneFrame.rotation.copy(imagePlane.rotation);
 world.add(imagePlane);
 world.add(imagePlaneFrame);
-
-const matrixGuideMaterial = new THREE.LineDashedMaterial({
-  color: 0x88c0d0,
-  dashSize: 0.18,
-  gapSize: 0.1,
-  transparent: true,
-  opacity: 0.55,
-});
 
 const pointPairs = [];
 const projectedUv = [];
@@ -710,7 +701,11 @@ function projectWorldPointToPlane(point) {
 
 function worldPointAt(index, total, planar) {
   const point = baseWorldPointAt(index, total);
-  return planar ? projectWorldPointToPlane(point) : point;
+  if (!planar && state.planarBlend <= 0) {
+    return point;
+  }
+  const projectedPoint = projectWorldPointToPlane(point);
+  return point.lerp(projectedPoint, state.planarBlend);
 }
 
 function ensurePairs(count) {
@@ -856,30 +851,6 @@ function updateFrustum() {
   frustumSegments.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
 }
 
-function updateMatrixGuides() {
-  while (matrixGuideGroup.children.length < 3) {
-    const guide = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, 0.1)]),
-      matrixGuideMaterial
-    );
-    matrixGuideGroup.add(guide);
-  }
-  const targets = [
-    new THREE.Vector3(-3.15, 1.25, -1.15),
-    new THREE.Vector3(-3.15, 0.2, 0),
-    new THREE.Vector3(-3.15, -0.85, 1),
-  ];
-  const from = [
-    new THREE.Vector3(-0.3, 1.05, 0.25),
-    new THREE.Vector3(-0.15, 0.05, 0.05),
-    new THREE.Vector3(0.05, -0.95, -0.35),
-  ];
-  matrixGuideGroup.children.forEach((guide, index) => {
-    setLinePoints(guide, from[index], targets[index]);
-    guide.computeLineDistances();
-  });
-}
-
 function projectToImagePlane(point, index) {
   const pointWorld = world.localToWorld(point.clone());
   const centerWorld = opticalCenter.getWorldPosition(new THREE.Vector3());
@@ -917,12 +888,13 @@ function updatePointCloud() {
       continue;
     }
 
+    const basePoint = baseWorldPointAt(i, state.pointCount);
     const point = worldPointAt(i, state.pointCount, state.planar);
     pointPairs[i].control.position.copy(point);
     pointPairs[i].control.material.color.setHex(0xbf616a);
     pointPairs[i].control.material.emissive.setHex(0x401417);
 
-    const { planePoint, center, depth } = projectToImagePlane(point, i);
+    const { planePoint, center, depth } = projectToImagePlane(basePoint, i);
     pointPairs[i].projection.position.copy(planePoint);
     pointPairs[i].projection.material.color.setHex(0xa3be8c);
     const projectionScale = THREE.MathUtils.clamp(
@@ -942,7 +914,6 @@ function stageFlags() {
     showRays: step >= 1,
     showProjectionPoints: step >= 1,
     showMetrics: step >= 2,
-    showMatrixGuides: step >= 3,
     emphasizeSolve: step >= 4,
     emphasizeWarnings: step >= 5,
   };
@@ -1070,7 +1041,6 @@ function updateVisualState() {
   const flags = stageFlags();
   raysGroup.visible = flags.showRays;
   projectionPointsGroup.visible = flags.showProjectionPoints;
-  matrixGuideGroup.visible = flags.showMatrixGuides;
   frustumSegments.visible = !state.cameraPov;
   cameraBody.visible = !state.cameraPov;
   lens.visible = !state.cameraPov;
@@ -1090,10 +1060,6 @@ function updateVisualState() {
   raysGroup.children.forEach((line) => {
     line.material.opacity = flags.emphasizeWarnings && state.planar ? 0.28 : (flags.showRays ? 0.65 : 0.18);
     line.material.color.setHex(flags.emphasizeWarnings && state.planar ? 0xd08770 : 0x88c0d0);
-  });
-  matrixGuideGroup.children.forEach((line) => {
-    line.material.opacity = flags.emphasizeSolve ? 0.8 : 0.55;
-    line.material.color.setHex(flags.emphasizeWarnings ? 0xa3be8c : 0x88c0d0);
   });
   const gridMaterials = Array.isArray(gridHelper.material) ? gridHelper.material : [gridHelper.material];
   gridMaterials.forEach((material) => {
@@ -1120,7 +1086,6 @@ function render() {
   renderTimeline(texts);
   renderStep(texts);
   updatePointCloud();
-  updateMatrixGuides();
   updateVisualState();
   updateFrustum();
 }
@@ -1211,7 +1176,16 @@ const clock = new THREE.Clock();
 
 function animate() {
   requestAnimationFrame(animate);
-  const elapsed = clock.getElapsedTime();
+  const delta = clock.getDelta();
+  const elapsed = clock.elapsedTime;
+  const planarTarget = state.planar ? 1 : 0;
+  if (Math.abs(state.planarBlend - planarTarget) > 0.001) {
+    state.planarBlend = THREE.MathUtils.damp(state.planarBlend, planarTarget, 7.5, delta);
+    updatePointCloud();
+  } else if (state.planarBlend !== planarTarget) {
+    state.planarBlend = planarTarget;
+    updatePointCloud();
+  }
   if (state.isSpinning) {
     refreshPlaneCenter(Math.sin(elapsed * 0.4) * 0.02);
     imagePlane.position.copy(cameraSystem.planeCenter);
@@ -1221,7 +1195,6 @@ function animate() {
     imagePlaneFrame.rotation.copy(imagePlane.rotation);
   }
   controls.update();
-  matrixGuideGroup.lookAt(activeCamera().position);
   world.updateMatrixWorld(true);
   renderer.render(scene, activeCamera());
 }
