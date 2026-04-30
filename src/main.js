@@ -38,6 +38,10 @@ const ui = {
   hoverCard: document.getElementById('hover-card'),
   hoverTitle: document.getElementById('hover-title'),
   hoverBody: document.getElementById('hover-body'),
+  matrixCard: document.getElementById('matrix-card'),
+  matrixDimensions: document.getElementById('matrix-dimensions'),
+  projectionCard: document.getElementById('projection-card'),
+  projectionDimensions: document.getElementById('projection-dimensions'),
 };
 
 const course = {
@@ -137,8 +141,8 @@ const course = {
         short: '建立 M',
         title: '如何把投影問題寫成線性系統？',
         body: [
-          '把 P 展成一個 12 維向量 p，再把每個點對應轉成兩列線性方程。',
-          '當所有控制點堆起來之後，就形成矩陣 M。重點不是死背每列係數，而是理解每個點都在為同一個 p 提供限制。',
+          '把 P 展成一個 12 維向量 p；P 雖然有 3 × 4 = 12 個元素，但因為整體尺度不影響投影結果，所以實際只有 11 個自由度。接著再把每個點對應轉成兩列線性方程。',
+          '當所有控制點堆起來之後，就形成矩陣 M；其中每兩列對應一組 3D–2D 點對應對投影矩陣 P 的限制。',
         ],
         takeaway: '每個控制點不是孤立存在，而是在共同約束同一個投影矩陣。',
         formulaTitle: '線性系統的標準型',
@@ -298,8 +302,8 @@ const course = {
         short: 'Build M',
         title: 'How is the problem turned into a linear system?',
         body: [
-          'Vectorize P into a 12-dimensional vector p, then rewrite each correspondence as two linear equations.',
-          'Stack all those rows together and you get one matrix M. Every control point constrains the same unknown p — none of them are isolated.',
+          'Vectorize P into a 12-dimensional vector p; although P has 3 × 4 = 12 entries, it has only 11 degrees of freedom because the overall scale does not affect the projection. Then rewrite each correspondence as two linear equations.',
+          'Stack all those rows together and you get one matrix M; each pair of rows corresponds to one 3D–2D correspondence constraining the projection matrix P.',
         ],
         takeaway: 'Control points are not isolated examples. They collectively constrain one shared projection matrix.',
         formulaTitle: 'Standard linear form',
@@ -891,8 +895,11 @@ function updatePointCloud() {
     const basePoint = baseWorldPointAt(i, state.pointCount);
     const point = worldPointAt(i, state.pointCount, state.planar);
     pointPairs[i].control.position.copy(point);
+    const isHighlightedControl = state.stepIndex === 3;
     pointPairs[i].control.material.color.setHex(0xbf616a);
-    pointPairs[i].control.material.emissive.setHex(0x401417);
+    pointPairs[i].control.material.emissive.setHex(isHighlightedControl ? 0x7a262b : 0x401417);
+    pointPairs[i].control.userData.baseScale = isHighlightedControl ? 1.18 : 1;
+    pointPairs[i].control.scale.setScalar(pointPairs[i].control.userData.baseScale);
 
     const { planePoint, center, depth } = projectToImagePlane(basePoint, i);
     const displayedProjectionPoint = point.clone().lerp(planePoint, state.projectionTravelBlend);
@@ -912,10 +919,10 @@ function updatePointCloud() {
 function stageFlags() {
   const step = state.stepIndex;
   return {
-    showRays: step >= 2,
+    showRays: step >= 4,
     showProjectionPoints: step >= 1,
     showMetrics: step >= 2,
-    showPlaneAxes: step === 3,
+    showPlaneAxes: step === 2,
     emphasizeSolve: step >= 4,
     emphasizeWarnings: step >= 5,
   };
@@ -929,6 +936,56 @@ function statusKind(texts) {
     return { label: texts.statusPillFew, className: 'status-pill warning' };
   }
   return { label: texts.statusPillReady, className: 'status-pill' };
+}
+
+function renderMatrixCard() {
+  const rows = state.pointCount * 2;
+  const cols = 12;
+  ui.matrixDimensions.innerHTML = `M<sup>${rows}&times;${cols}</sup>`;
+}
+
+function renderProjectionCard() {
+  ui.projectionDimensions.innerHTML = `P = K[R&#8741;t]<sup>3&times;4</sup>`;
+}
+
+function updateMatrixCardPosition() {
+  if (state.stepIndex !== 3 || controlPointsGroup.children.length === 0) {
+    return;
+  }
+  const visibleControls = controlPointsGroup.children.filter((mesh) => mesh.visible);
+  if (visibleControls.length === 0) {
+    return;
+  }
+
+  const centroidWorld = new THREE.Vector3();
+  visibleControls.forEach((mesh) => {
+    centroidWorld.add(world.localToWorld(mesh.position.clone()));
+  });
+  centroidWorld.divideScalar(visibleControls.length);
+  centroidWorld.x -= 0.45;
+  centroidWorld.y += 1.08;
+
+  const projected = centroidWorld.project(activeCamera());
+  const rect = ui.canvas.getBoundingClientRect();
+  const x = ((projected.x + 1) / 2) * rect.width;
+  const y = ((-projected.y + 1) / 2) * rect.height;
+
+  ui.matrixCard.style.left = `${THREE.MathUtils.clamp(x, 80, rect.width - 80)}px`;
+  ui.matrixCard.style.top = `${THREE.MathUtils.clamp(y, 50, rect.height - 50)}px`;
+}
+
+function updateProjectionCardPosition() {
+  if (state.stepIndex < 1) {
+    return;
+  }
+  const anchorWorld = imagePlane.getWorldPosition(new THREE.Vector3());
+  anchorWorld.y += planeMetrics.halfHeight * 2.12;
+  const projected = anchorWorld.project(activeCamera());
+  const rect = ui.canvas.getBoundingClientRect();
+  const x = ((projected.x + 1) / 2) * rect.width;
+  const y = ((-projected.y + 1) / 2) * rect.height;
+  ui.projectionCard.style.left = `${THREE.MathUtils.clamp(x, 140, rect.width - 140)}px`;
+  ui.projectionCard.style.top = `${THREE.MathUtils.clamp(y, 50, rect.height - 80)}px`;
 }
 
 function renderMath(root) {
@@ -989,6 +1046,10 @@ function renderStep(texts) {
     ui.statusList.appendChild(li);
   });
   renderMath(ui.formulaBody);
+  renderMatrixCard();
+  renderProjectionCard();
+  updateMatrixCardPosition();
+  updateProjectionCardPosition();
 }
 
 function updateVisualState() {
@@ -996,6 +1057,8 @@ function updateVisualState() {
   raysGroup.visible = flags.showRays;
   projectionPointsGroup.visible = flags.showProjectionPoints;
   planeAxesGroup.visible = flags.showPlaneAxes;
+  ui.matrixCard.classList.toggle('visible', state.stepIndex === 3 && !state.cameraPov);
+  ui.projectionCard.classList.toggle('visible', state.stepIndex >= 1 && !state.cameraPov);
   frustumSegments.visible = !state.cameraPov;
   cameraBody.visible = !state.cameraPov;
   lens.visible = !state.cameraPov;
@@ -1005,7 +1068,9 @@ function updateVisualState() {
   frustumMaterial.opacity = flags.showRays ? 0.72 : 0.38;
 
   controlPointsGroup.children.forEach((mesh) => {
-    mesh.scale.setScalar(flags.showMetrics ? 1.05 : 1);
+    const baseScale = mesh.userData.baseScale ?? 1;
+    const metricScale = state.stepIndex >= 3 ? 1.05 : 1;
+    mesh.scale.setScalar(baseScale * metricScale);
   });
   projectionPointsGroup.children.forEach((mesh) => {
     const baseScale = mesh.userData.baseScale ?? 1;
@@ -1040,6 +1105,8 @@ function render() {
   imagePlaneFrame.rotation.copy(imagePlane.rotation);
   renderStep(texts);
   updatePointCloud();
+  updateMatrixCardPosition();
+  updateProjectionCardPosition();
   updateVisualState();
   updateFrustum();
 }
@@ -1144,9 +1211,17 @@ function animate() {
   }
   if (needsPointRefresh) {
     updatePointCloud();
+    updateMatrixCardPosition();
+    updateProjectionCardPosition();
   }
   controls.update();
   world.updateMatrixWorld(true);
+  if (state.stepIndex === 3) {
+    updateMatrixCardPosition();
+  }
+  if (state.stepIndex >= 1) {
+    updateProjectionCardPosition();
+  }
   renderer.render(scene, activeCamera());
 }
 
