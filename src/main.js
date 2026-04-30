@@ -56,17 +56,12 @@ const course = {
     statusTitle: '目前狀態',
     prevLabel: '上一章',
     nextLabel: '下一章',
-    stabilityStrong: '良好',
-    stabilityWeak: '不足',
-    stabilityPlanar: '退化',
-    qualityHigh: '高',
-    qualityMedium: '中',
-    qualityLow: '低',
     steps: [
       {
         short: '問題定義',
         title: 'DLT 要解的是哪一件事？',
         body: [
+          'DLT 是 Direct Linear Transform 的縮寫，直譯就是「直接線性轉換」。',
           '當相機內參未知時，DLT 可由 3D 控制點與 2D 像點對應估計完整的投影矩陣；當相機內參已知時，DLT 也可用於相機姿態估計。',
         ],
         formulaTitle: '核心方程',
@@ -75,8 +70,6 @@ const course = {
           <p>$$x = P X$$</p>
           <p>其中 $x \\in \\mathbb{P}^2$、$X \\in \\mathbb{P}^3$，而 $P$ 是 $3 \\times 4$ 的投影矩陣。</p>
         `,
-        stageTitle: '從控制點到相機參數',
-        stageDescription: '右側先看到整個問題版圖：世界座標中的紅色控制點、相機、影像平面，以及它們之間的關係。',
         statusLines: [
           ['已知', '3D 控制點座標與 2D 像點對應'],
           ['未知', '投影矩陣 P 與相機參數'],
@@ -96,8 +89,6 @@ const course = {
           <p>$$P = K[R \\mid t]$$</p>
           <p>$K$ 收納內參，$R, t$ 收納相機姿態與位置。DLT 先估計整體的 $P$，再往回拆。</p>
         `,
-        stageTitle: '透視投影的幾何關係',
-        stageDescription: '這一步會強化投影射線與影像平面，讓使用者看到 3D 點如何變成綠色像點。',
         statusLines: [
           ['相機中心', '所有投影射線都穿過同一個中心'],
           ['影像平面', '綠色像點落在固定平面上'],
@@ -118,8 +109,6 @@ const course = {
           <p>每個控制點提供兩條方程，因此至少需要：</p>
           <p>$$\\left\\lceil\\frac{11}{2}\\right\\rceil = 6$$</p>
         `,
-        stageTitle: '點數與方程數的門檻',
-        stageDescription: '拖動控制點數量時，指標會即時更新。少於 6 點時，頁面會明確標示資訊不足。',
         statusLines: [
           ['未知數', '固定為 11 個自由度'],
           ['每點貢獻', '2 條觀測方程'],
@@ -139,8 +128,6 @@ const course = {
           <p>$$M p = 0$$</p>
           <p>其中 $p$ 是 $P$ 的 12 個元素所組成的向量，而每個控制點會在 $M$ 中增加兩列。</p>
         `,
-        stageTitle: '每一個點都在填滿矩陣 M',
-        stageDescription: '右側不再只是看幾何，而是把射線與像點理解成資料來源：每增加一個點，就多兩列可用方程。',
         statusLines: [
           ['輸入', '每個點都有一組 3D 與 2D 對應'],
           ['轉換', '每個點貢獻兩列到 M'],
@@ -162,8 +149,6 @@ const course = {
           <p>取最小 singular value 對應的向量 $v_{\\min}$，再重排成：</p>
           <p>$$P = \\text{reshape}(v_{\\min}, 3, 4)$$</p>
         `,
-        stageTitle: '從觀測矩陣到投影矩陣',
-        stageDescription: '這一章把視角從幾何轉向求解流程，突出「建 M → 做 SVD → 取得 P」這條管線。',
         statusLines: [
           ['步驟一', '建立矩陣 M'],
           ['步驟二', '以 SVD 近似 null space'],
@@ -184,8 +169,6 @@ const course = {
           <p>$$C = -H^{-1} h$$</p>
           <p>而對 $H^{-1}$ 做 QR 分解，可進一步分離出 $R$ 與 $K$。但若控制點近似共平面，$M$ 會接近 rank deficient。</p>
         `,
-        stageTitle: '結果可解，不代表結果可信',
-        stageDescription: '切換共平面模式後，右側會保留幾何示意，但狀態標示會明確告訴你：矩陣雖然能寫，解卻開始退化。',
         statusLines: [
           ['分解', '由 P 回推出 K、R、t'],
           ['退化', '控制點共平面會讓 M 降秩'],
@@ -209,17 +192,12 @@ const course = {
     statusTitle: 'Current State',
     prevLabel: 'Previous',
     nextLabel: 'Next',
-    stabilityStrong: 'Strong',
-    stabilityWeak: 'Weak',
-    stabilityPlanar: 'Degenerate',
-    qualityHigh: 'High',
-    qualityMedium: 'Medium',
-    qualityLow: 'Low',
     steps: [
       {
         short: 'Problem',
         title: 'What problem does DLT actually solve?',
         body: [
+          'DLT stands for Direct Linear Transform.',
           'When camera intrinsics are unknown, DLT can estimate the full projection matrix from 3D–2D correspondences; when intrinsics are known, DLT can also be used for camera pose estimation.',
         ],
         formulaTitle: 'Core equation',
@@ -228,8 +206,6 @@ const course = {
           <p>$$x = P X$$</p>
           <p>Here $x \\in \\mathbb{P}^2$, $X \\in \\mathbb{P}^3$, and $P$ is the $3 \\times 4$ projection matrix.</p>
         `,
-        stageTitle: 'From control points to camera parameters',
-        stageDescription: 'The stage first shows the whole map of the problem: red world points, a camera, an image plane, and the relationship between them.',
         statusLines: [
           ['Known', '3D control points and 2D image correspondences'],
           ['Unknown', 'Projection matrix P and camera parameters'],
@@ -249,8 +225,6 @@ const course = {
           <p>$$P = K[R \\mid t]$$</p>
           <p>$K$ stores intrinsics and $R, t$ store pose. DLT estimates the combined $P$ first and then decomposes it.</p>
         `,
-        stageTitle: 'Perspective projection in space',
-        stageDescription: 'This step highlights projection rays and the image plane, so learners can literally see green image points arise from red 3D points.',
         statusLines: [
           ['Camera center', 'All rays pass through one center'],
           ['Image plane', 'Green observations live on one plane'],
@@ -271,8 +245,6 @@ const course = {
           <p>Each control point gives two equations, so the minimum is:</p>
           <p>$$\\left\\lceil\\frac{11}{2}\\right\\rceil = 6$$</p>
         `,
-        stageTitle: 'Point count versus equation count',
-        stageDescription: 'Drag the control-point slider and the indicators update immediately. Below 6 points the interface explicitly marks the system as underdetermined.',
         statusLines: [
           ['Unknowns', 'Always 11 degrees of freedom'],
           ['Per point', '2 observation equations'],
@@ -292,8 +264,6 @@ const course = {
           <p>$$M p = 0$$</p>
           <p>$p$ contains the 12 entries of $P$, and each control point contributes two rows to $M$.</p>
         `,
-        stageTitle: 'Every point adds rows to M',
-        stageDescription: 'The right side now acts as a data-construction diagram: each ray and each observation is part of the evidence that fills the matrix M.',
         statusLines: [
           ['Input', 'Each point has a 3D and a 2D coordinate'],
           ['Conversion', 'Each correspondence becomes two rows'],
@@ -315,8 +285,6 @@ const course = {
           <p>Take the vector $v_{\\min}$ for the smallest singular value and reshape it into:</p>
           <p>$$P = \\text{reshape}(v_{\\min}, 3, 4)$$</p>
         `,
-        stageTitle: 'From observation matrix to projection matrix',
-        stageDescription: 'This stage emphasizes the solve pipeline itself: build M, run SVD, and recover P from the last singular vector.',
         statusLines: [
           ['Step 1', 'Build matrix M'],
           ['Step 2', 'Use SVD to approximate the null space'],
@@ -337,8 +305,6 @@ const course = {
           <p>$$C = -H^{-1} h$$</p>
           <p>Then a QR decomposition of $H^{-1}$ helps separate $R$ and $K$. But if the control points are planar, $M$ approaches rank deficiency.</p>
         `,
-        stageTitle: 'Solvable is not the same as trustworthy',
-        stageDescription: 'Enable planar mode to see the key warning in action: the equations still exist, but the geometry becomes degenerate.',
         statusLines: [
           ['Decompose', 'Recover K, R, and t from P'],
           ['Degeneracy', 'Planar points make M lose rank'],
@@ -1163,9 +1129,8 @@ const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   const delta = clock.getDelta();
-  const elapsed = clock.elapsedTime;
   const planarTarget = state.planar ? 1 : 0;
-  const projectionTarget = state.stepIndex === 1 ? 1 : 1;
+  const projectionTarget = 1;
   let needsPointRefresh = false;
   if (Math.abs(state.planarBlend - planarTarget) > 0.001) {
     state.planarBlend = THREE.MathUtils.damp(state.planarBlend, planarTarget, 7.5, delta);

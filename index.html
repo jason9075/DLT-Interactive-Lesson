@@ -65,6 +65,20 @@
         linear-gradient(160deg, #252b37 0%, #2a3040 55%, #222834 100%);
     }
 
+    .github-ribbon {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 40;
+      line-height: 0;
+    }
+
+    .github-ribbon img {
+      display: block;
+      width: 118px;
+      height: 118px;
+    }
+
     /* ── Layout shell ────────────────────────────── */
     .app-shell {
       width: min(1520px, calc(100vw - 2.5rem));
@@ -180,17 +194,6 @@
       border-radius: 999px;
       padding: 0.25rem 0.65rem;
     }
-
-    .lesson-card h2 {
-      font-size: 1.05rem;
-      font-weight: 600;
-      line-height: 1.35;
-      color: var(--n6);
-      letter-spacing: -0.01em;
-    }
-
-    .lesson-copy { display: flex; flex-direction: column; gap: 0.6rem; }
-    .lesson-copy p { font-size: 0.875rem; color: var(--n4); line-height: 1.7; }
 
     /* ── Nav buttons ─────────────────────────────── */
     .lesson-nav {
@@ -590,6 +593,9 @@
   </style>
 </head>
 <body>
+  <a class="github-ribbon" href="https://github.com/jason9075/DLT-Interactive-Lesson" target="_blank" rel="noreferrer">
+    <img loading="lazy" decoding="async" width="149" height="149" src="https://github.blog/wp-content/uploads/2008/12/forkme_left_red_aa0000.png" alt="Fork me on GitHub" />
+  </a>
   <div class="app-shell">
     <aside class="sidebar panel">
       <section class="hero">
