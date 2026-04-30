@@ -94,6 +94,7 @@
       gap: 1.25rem;
       max-height: calc(100vh - 2.5rem);
       overflow-y: auto;
+      overflow-anchor: none;
       scrollbar-width: thin;
       scrollbar-color: var(--n3) transparent;
     }
@@ -163,6 +164,7 @@
       display: flex;
       flex-direction: column;
       gap: 1rem;
+      min-height: 31rem;
       padding: 1.25rem;
       border-radius: 18px;
       background: var(--surf-card);
@@ -222,6 +224,7 @@
       display: flex;
       gap: 0.6rem;
       justify-content: space-between;
+      margin-top: auto;
       padding-top: 0.25rem;
     }
 
@@ -376,88 +379,9 @@
       transform: translateY(-1px);
     }
 
-    /* ── Metric grid ─────────────────────────────── */
-    .metric-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 0.5rem;
-    }
-
-    .metric-card {
-      padding: 0.85rem 0.9rem;
-      border-radius: 14px;
-      background: var(--surf-deep);
-      border: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      gap: 0.25rem;
-    }
-
-    .metric-card p {
-      font-size: 0.72rem;
-      font-weight: 500;
-      letter-spacing: 0.03em;
-      color: var(--n3);
-      text-transform: uppercase;
-    }
-
-    .metric-card strong {
-      font-family: var(--font-mono);
-      font-size: 1.3rem;
-      font-weight: 600;
-      color: var(--n6);
-      letter-spacing: -0.01em;
-    }
-
-    /* ── Timeline ────────────────────────────────── */
-    .timeline { display: flex; flex-direction: column; gap: 0.35rem; }
-
-    .timeline-button {
-      width: 100%;
-      text-align: left;
-      padding: 0.75rem 1rem;
-      border-radius: 12px;
-      border: 1px solid transparent;
-      background: transparent;
-      color: var(--n4);
-      cursor: pointer;
-      transition: background 120ms var(--ease), border-color 120ms var(--ease);
-      display: flex;
-      align-items: baseline;
-      gap: 0.6rem;
-    }
-
-    .timeline-button strong {
-      font-size: 0.82rem;
-      font-weight: 600;
-      color: var(--n5);
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-
-    .timeline-button span {
-      font-size: 0.8rem;
-      color: var(--n3);
-      line-height: 1.4;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .timeline-button:hover {
-      background: var(--surf-raised);
-      border-color: var(--border);
-    }
-
-    .timeline-button.active {
-      background: rgba(136, 192, 208, 0.10);
-      border-color: rgba(136, 192, 208, 0.28);
-    }
-    .timeline-button.active strong { color: var(--n8); }
-    .timeline-button.active span { color: var(--n4); }
-
     /* ── Stage column ────────────────────────────── */
     .stage-column { display: grid; gap: 1.25rem; }
+    .stage-column { overflow-anchor: none; }
 
     .stage-panel {
       padding: 1.25rem;
@@ -486,6 +410,7 @@
       margin-top: 0.3rem;
       line-height: 1.65;
       max-width: 68ch;
+      min-height: calc(1.65em * 2);
     }
 
     .header-actions { display: flex; align-items: center; gap: 0.6rem; }
@@ -646,44 +571,6 @@
       white-space: pre-line;
     }
 
-    /* ── Notes grid ──────────────────────────────── */
-    .notes-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 1.25rem;
-    }
-
-    .summary-card {
-      padding: 1.25rem;
-      display: flex;
-      flex-direction: column;
-      gap: 0.6rem;
-    }
-
-    .summary-card:first-child {
-      border-top: 3px solid var(--n8);
-    }
-
-    .summary-card:last-child {
-      border-top: 3px solid var(--n11);
-    }
-
-    .summary-card h3 {
-      font-size: 0.72rem;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-    }
-
-    .summary-card:first-child h3 { color: var(--n8); }
-    .summary-card:last-child  h3 { color: var(--n11); }
-
-    .summary-card p {
-      font-size: 0.875rem;
-      color: var(--n4);
-      line-height: 1.7;
-    }
-
     /* ── Responsive ──────────────────────────────── */
     @media (max-width: 1180px) {
       .app-shell { grid-template-columns: 1fr; }
@@ -692,8 +579,6 @@
 
     @media (max-width: 840px) {
       .stage-overlay,
-      .notes-grid,
-      .metric-grid { grid-template-columns: 1fr; }
       .stage-view { min-height: 520px; }
       .stage-header,
       .control-row { flex-direction: column; align-items: stretch; }
@@ -773,30 +658,7 @@
             <input id="planar-toggle" type="checkbox" />
             <span id="planar-label"></span>
           </label>
-          <button id="spin-toggle" class="ghost-button" type="button">Pause Scene</button>
         </div>
-        <div class="metric-grid">
-          <article class="metric-card">
-            <p id="metric-unknowns-label"></p>
-            <strong id="metric-unknowns-value">11</strong>
-          </article>
-          <article class="metric-card">
-            <p id="metric-equations-label"></p>
-            <strong id="metric-equations-value">12</strong>
-          </article>
-          <article class="metric-card">
-            <p id="metric-stability-label"></p>
-            <strong id="metric-stability-value"></strong>
-          </article>
-          <article class="metric-card">
-            <p id="metric-quality-label"></p>
-            <strong id="metric-quality-value"></strong>
-          </article>
-        </div>
-      </section>
-
-      <section>
-        <div id="timeline" class="timeline"></div>
       </section>
     </aside>
 
@@ -834,16 +696,6 @@
         </div>
       </section>
 
-      <section class="notes-grid">
-        <article class="summary-card panel">
-          <h3 id="concept-title"></h3>
-          <p id="concept-body"></p>
-        </article>
-        <article class="summary-card panel">
-          <h3 id="warning-title"></h3>
-          <p id="warning-body"></p>
-        </article>
-      </section>
     </main>
   </div>
 

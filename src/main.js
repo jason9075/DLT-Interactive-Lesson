@@ -27,16 +27,6 @@ const ui = {
   planeDistanceValue: document.getElementById('plane-distance-value'),
   planarToggle: document.getElementById('planar-toggle'),
   planarLabel: document.getElementById('planar-label'),
-  spinToggle: document.getElementById('spin-toggle'),
-  metricUnknownsLabel: document.getElementById('metric-unknowns-label'),
-  metricUnknownsValue: document.getElementById('metric-unknowns-value'),
-  metricEquationsLabel: document.getElementById('metric-equations-label'),
-  metricEquationsValue: document.getElementById('metric-equations-value'),
-  metricStabilityLabel: document.getElementById('metric-stability-label'),
-  metricStabilityValue: document.getElementById('metric-stability-value'),
-  metricQualityLabel: document.getElementById('metric-quality-label'),
-  metricQualityValue: document.getElementById('metric-quality-value'),
-  timeline: document.getElementById('timeline'),
   stageTitle: document.getElementById('stage-title'),
   stageDescription: document.getElementById('stage-description'),
   statusPill: document.getElementById('status-pill'),
@@ -47,10 +37,6 @@ const ui = {
   legendRays: document.getElementById('legend-rays'),
   legendCamera: document.getElementById('legend-camera'),
   legendProjection: document.getElementById('legend-projection'),
-  conceptTitle: document.getElementById('concept-title'),
-  conceptBody: document.getElementById('concept-body'),
-  warningTitle: document.getElementById('warning-title'),
-  warningBody: document.getElementById('warning-body'),
   canvas: document.getElementById('canvas'),
   hoverCard: document.getElementById('hover-card'),
   hoverTitle: document.getElementById('hover-title'),
@@ -458,7 +444,7 @@ const state = {
   planeDistanceScale: Number(ui.planeDistance.value) / 100,
   planar: ui.planarToggle.checked,
   planarBlend: ui.planarToggle.checked ? 1 : 0,
-  isSpinning: false,
+  projectionTravelBlend: 1,
   cameraPov: false,
 };
 
@@ -895,7 +881,8 @@ function updatePointCloud() {
     pointPairs[i].control.material.emissive.setHex(0x401417);
 
     const { planePoint, center, depth } = projectToImagePlane(basePoint, i);
-    pointPairs[i].projection.position.copy(planePoint);
+    const displayedProjectionPoint = point.clone().lerp(planePoint, state.projectionTravelBlend);
+    pointPairs[i].projection.position.copy(displayedProjectionPoint);
     pointPairs[i].projection.material.color.setHex(0xa3be8c);
     const projectionScale = THREE.MathUtils.clamp(
       (CONTROL_POINT_RADIUS * planeMetrics.distance) / (PROJECTION_POINT_RADIUS * depth),
@@ -904,43 +891,19 @@ function updatePointCloud() {
     );
     pointPairs[i].projection.userData.baseScale = projectionScale;
     pointPairs[i].projection.scale.setScalar(projectionScale);
-    setLinePoints(pointPairs[i].ray, center, planePoint);
+    setLinePoints(pointPairs[i].ray, center, displayedProjectionPoint);
   }
 }
 
 function stageFlags() {
   const step = state.stepIndex;
   return {
-    showRays: step >= 1,
+    showRays: step >= 2,
     showProjectionPoints: step >= 1,
     showMetrics: step >= 2,
     emphasizeSolve: step >= 4,
     emphasizeWarnings: step >= 5,
   };
-}
-
-function equationsCount() {
-  return state.pointCount * 2;
-}
-
-function stabilityLabel(texts) {
-  if (state.planar) {
-    return texts.stabilityPlanar;
-  }
-  if (state.pointCount < 6) {
-    return texts.stabilityWeak;
-  }
-  return texts.stabilityStrong;
-}
-
-function qualityLabel(texts) {
-  if (state.planar || state.pointCount < 6 || state.noiseLevel >= 6) {
-    return texts.qualityLow;
-  }
-  if (state.noiseLevel >= 3 || state.pointCount === 6) {
-    return texts.qualityMedium;
-  }
-  return texts.qualityHigh;
 }
 
 function statusKind(texts) {
@@ -965,19 +928,11 @@ function renderMath(root) {
   });
 }
 
-function renderTimeline(texts) {
-  ui.timeline.innerHTML = '';
-  texts.steps.forEach((step, index) => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = `timeline-button${index === state.stepIndex ? ' active' : ''}`;
-    button.innerHTML = `<strong>${index + 1}. ${step.short}</strong><span>${step.title}</span>`;
-    button.addEventListener('click', () => {
-      state.stepIndex = index;
-      render();
-    });
-    ui.timeline.appendChild(button);
-  });
+function setStepIndex(nextIndex) {
+  const isEnteringProjectionStep = nextIndex === 1 && state.stepIndex !== 1;
+  state.stepIndex = nextIndex;
+  state.projectionTravelBlend = isEnteringProjectionStep ? 0 : 1;
+  render();
 }
 
 function renderStep(texts) {
@@ -997,24 +952,13 @@ function renderStep(texts) {
   ui.legendCamera.textContent = texts.legendCamera;
   ui.legendProjection.textContent = texts.legendProjection;
   ui.statusTitle.textContent = texts.statusTitle;
-  ui.conceptTitle.textContent = texts.conceptTitle;
-  ui.warningTitle.textContent = texts.warningTitle;
   ui.prevStep.textContent = texts.prevLabel;
   ui.nextStep.textContent = texts.nextLabel;
   ui.prevStep.disabled = state.stepIndex === 0;
   ui.nextStep.disabled = state.stepIndex === texts.steps.length - 1;
-  ui.spinToggle.textContent = state.isSpinning ? texts.spinTogglePause : texts.spinToggleResume;
   ui.pointCountValue.textContent = `${state.pointCount}`;
   ui.noiseLevelValue.textContent = `${state.noiseLevel} px`;
   ui.planeDistanceValue.textContent = `${Math.round(state.planeDistanceScale * 100)}%`;
-  ui.metricUnknownsLabel.textContent = texts.metricUnknownsLabel;
-  ui.metricUnknownsValue.textContent = '11';
-  ui.metricEquationsLabel.textContent = texts.metricEquationsLabel;
-  ui.metricEquationsValue.textContent = `${equationsCount()}`;
-  ui.metricStabilityLabel.textContent = texts.metricStabilityLabel;
-  ui.metricStabilityValue.textContent = stabilityLabel(texts);
-  ui.metricQualityLabel.textContent = texts.metricQualityLabel;
-  ui.metricQualityValue.textContent = qualityLabel(texts);
   ui.lessonStepBadge.textContent = `${step.short} · ${state.stepIndex + 1}/${texts.steps.length}`;
   ui.lessonTitle.textContent = step.title;
   ui.lessonObjective.textContent = step.objective;
@@ -1024,8 +968,6 @@ function renderStep(texts) {
   ui.formulaBody.innerHTML = step.formula;
   ui.stageTitle.textContent = step.stageTitle;
   ui.stageDescription.textContent = step.stageDescription;
-  ui.conceptBody.textContent = step.conceptBody;
-  ui.warningBody.textContent = step.warningBody;
   ui.statusPill.textContent = status.label;
   ui.statusPill.className = status.className;
   ui.statusList.innerHTML = '';
@@ -1083,7 +1025,6 @@ function render() {
   updateLessonCamera();
   imagePlaneFrame.position.copy(imagePlane.position);
   imagePlaneFrame.rotation.copy(imagePlane.rotation);
-  renderTimeline(texts);
   renderStep(texts);
   updatePointCloud();
   updateVisualState();
@@ -1110,15 +1051,13 @@ ui.languageToggle.addEventListener('click', () => {
 
 ui.prevStep.addEventListener('click', () => {
   if (state.stepIndex > 0) {
-    state.stepIndex -= 1;
-    render();
+    setStepIndex(state.stepIndex - 1);
   }
 });
 
 ui.nextStep.addEventListener('click', () => {
   if (state.stepIndex < course[state.language].steps.length - 1) {
-    state.stepIndex += 1;
-    render();
+    setStepIndex(state.stepIndex + 1);
   }
 });
 
@@ -1139,11 +1078,6 @@ ui.planeDistance.addEventListener('input', (event) => {
 
 ui.planarToggle.addEventListener('change', (event) => {
   state.planar = event.target.checked;
-  render();
-});
-
-ui.spinToggle.addEventListener('click', () => {
-  state.isSpinning = !state.isSpinning;
   render();
 });
 
@@ -1179,20 +1113,24 @@ function animate() {
   const delta = clock.getDelta();
   const elapsed = clock.elapsedTime;
   const planarTarget = state.planar ? 1 : 0;
+  const projectionTarget = state.stepIndex === 1 ? 1 : 1;
+  let needsPointRefresh = false;
   if (Math.abs(state.planarBlend - planarTarget) > 0.001) {
     state.planarBlend = THREE.MathUtils.damp(state.planarBlend, planarTarget, 7.5, delta);
-    updatePointCloud();
+    needsPointRefresh = true;
   } else if (state.planarBlend !== planarTarget) {
     state.planarBlend = planarTarget;
-    updatePointCloud();
+    needsPointRefresh = true;
   }
-  if (state.isSpinning) {
-    refreshPlaneCenter(Math.sin(elapsed * 0.4) * 0.02);
-    imagePlane.position.copy(cameraSystem.planeCenter);
-    syncCameraSystem();
-    updateLessonCamera();
-    imagePlaneFrame.position.copy(imagePlane.position);
-    imagePlaneFrame.rotation.copy(imagePlane.rotation);
+  if (Math.abs(state.projectionTravelBlend - projectionTarget) > 0.001) {
+    state.projectionTravelBlend = THREE.MathUtils.damp(state.projectionTravelBlend, projectionTarget, 8.5, delta);
+    needsPointRefresh = true;
+  } else if (state.projectionTravelBlend !== projectionTarget) {
+    state.projectionTravelBlend = projectionTarget;
+    needsPointRefresh = true;
+  }
+  if (needsPointRefresh) {
+    updatePointCloud();
   }
   controls.update();
   world.updateMatrixWorld(true);
