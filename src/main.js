@@ -837,26 +837,40 @@ function updatePlaneAxes() {
   planeAxisLabels.negV.position.set(0, -vExtent - 0.08, zOffset);
 }
 
+function cameraLocalToImageUv(pointLocal, index) {
+  const depth = Math.max(0.28, -pointLocal.x);
+  const rawU = THREE.MathUtils.clamp(
+    -(pointLocal.z * planeMetrics.distance) / (depth * planeMetrics.halfWidth),
+    -0.98,
+    0.98
+  );
+  const rawV = THREE.MathUtils.clamp(
+    (pointLocal.y * planeMetrics.distance) / (depth * planeMetrics.halfHeight),
+    -0.98,
+    0.98
+  );
+
+  const noiseAmount = state.noiseLevel / 180;
+  const noiseU = (pseudoNoise(index + 1) - 0.5) * noiseAmount * 2.6;
+  const noiseV = (pseudoNoise(index + 15) - 0.5) * noiseAmount * 2.2;
+  const u = THREE.MathUtils.clamp(rawU + noiseU, -0.98, 0.98);
+  const v = THREE.MathUtils.clamp(rawV + noiseV, -0.98, 0.98);
+  return { u, v, depth };
+}
+
+function imageUvToPlaneWorld(u, v) {
+  const planeX = -planeMetrics.halfWidth * u;
+  const planeY = planeMetrics.halfHeight * v;
+  return new THREE.Vector3(planeX, planeY, 0.01).applyMatrix4(imagePlane.matrixWorld);
+}
+
 function projectToImagePlane(point, index) {
   const pointWorld = world.localToWorld(point.clone());
   const centerWorld = opticalCenter.getWorldPosition(new THREE.Vector3());
   const pointLocal = cameraRig.worldToLocal(pointWorld.clone());
-  const depth = Math.max(0.28, -pointLocal.x);
-  let planeX = (pointLocal.z * planeMetrics.distance) / depth;
-  let planeY = (pointLocal.y * planeMetrics.distance) / depth;
-  let u = THREE.MathUtils.clamp(-planeX / planeMetrics.halfWidth, -0.98, 0.98);
-  let v = THREE.MathUtils.clamp(planeY / planeMetrics.halfHeight, -0.98, 0.98);
-
-  const noiseAmount = state.noiseLevel / 180;
-  const noiseX = (pseudoNoise(index + 1) - 0.5) * noiseAmount * 2.6;
-  const noiseY = (pseudoNoise(index + 15) - 0.5) * noiseAmount * 2.2;
-  u = THREE.MathUtils.clamp(u + noiseX, -0.98, 0.98);
-  v = THREE.MathUtils.clamp(v + noiseY, -0.98, 0.98);
-  planeX = -planeMetrics.halfWidth * u;
-  planeY = planeMetrics.halfHeight * v;
-
+  const { u, v, depth } = cameraLocalToImageUv(pointLocal, index);
   projectedUv[index] = { u, v };
-  const planePointWorld = new THREE.Vector3(planeX, planeY, 0.01).applyMatrix4(imagePlane.matrixWorld);
+  const planePointWorld = imageUvToPlaneWorld(u, v);
   const planePoint = world.worldToLocal(planePointWorld);
   const center = world.worldToLocal(centerWorld.clone());
   return { planePoint, center, depth };
