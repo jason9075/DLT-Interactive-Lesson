@@ -456,6 +456,7 @@
       background: rgba(26, 30, 38, 0.88);
       border: 1px solid rgba(216, 222, 233, 0.10);
       backdrop-filter: blur(12px);
+      align-self: start;
     }
 
     .status-card h3 {
@@ -516,7 +517,7 @@
     .status-pill.danger::before  { background: var(--n11); }
 
     /* ── Legend overlay ──────────────────────────── */
-    .legend { display: flex; flex-direction: column; gap: 0.45rem; }
+    .legend { display: flex; flex-direction: column; gap: 0.3rem; padding-top: 0.7rem; padding-bottom: 0.7rem; }
 
     .legend-item {
       display: flex;
@@ -684,8 +685,6 @@
             <section class="status-card legend">
               <h3 id="legend-title"></h3>
               <div class="legend-item"><span class="legend-dot" style="background:#BF616A"></span><span id="legend-points"></span></div>
-              <div class="legend-item"><span class="legend-dot" style="background:#88C0D0"></span><span id="legend-rays"></span></div>
-              <div class="legend-item"><span class="legend-dot" style="background:#EBCB8B"></span><span id="legend-camera"></span></div>
               <div class="legend-item"><span class="legend-dot" style="background:#A3BE8C"></span><span id="legend-projection"></span></div>
             </section>
           </div>

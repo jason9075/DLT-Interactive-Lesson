@@ -34,8 +34,6 @@ const ui = {
   statusList: document.getElementById('status-list'),
   legendTitle: document.getElementById('legend-title'),
   legendPoints: document.getElementById('legend-points'),
-  legendRays: document.getElementById('legend-rays'),
-  legendCamera: document.getElementById('legend-camera'),
   legendProjection: document.getElementById('legend-projection'),
   canvas: document.getElementById('canvas'),
   hoverCard: document.getElementById('hover-card'),
@@ -948,8 +946,6 @@ function renderStep(texts) {
   ui.planarLabel.textContent = texts.planarLabel;
   ui.legendTitle.textContent = texts.legendTitle;
   ui.legendPoints.textContent = texts.legendPoints;
-  ui.legendRays.textContent = texts.legendRays;
-  ui.legendCamera.textContent = texts.legendCamera;
   ui.legendProjection.textContent = texts.legendProjection;
   ui.statusTitle.textContent = texts.statusTitle;
   ui.prevStep.textContent = texts.prevLabel;
