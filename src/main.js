@@ -7,7 +7,6 @@ const ui = {
   languageToggle: document.getElementById('language-toggle'),
   lessonStepBadge: document.getElementById('lesson-step-badge'),
   lessonTitle: document.getElementById('lesson-title'),
-  lessonObjective: document.getElementById('lesson-objective'),
   lessonCopy: document.getElementById('lesson-copy'),
   lessonTakeaway: document.getElementById('lesson-takeaway'),
   prevStep: document.getElementById('prev-step'),
@@ -70,9 +69,8 @@ const course = {
       {
         short: '問題定義',
         title: 'DLT 要解的是哪一件事？',
-        objective: '已知世界中的 3D 控制點 X 與影像中的 2D 對應點 x，目標是估計投影矩陣 P，進而回推出相機內參與外參。',
         body: [
-          'DLT 的任務不只是相機定位，而是同時估計 calibration matrix K 與相機姿態。',
+          '當相機內參未知時，DLT 可由 3D 控制點與 2D 像點對應估計完整的投影矩陣；當相機內參已知時，DLT 也可用於相機姿態估計。',
           '這不是只有外方位的 spatial resection，而是同時估計五個 intrinsic 與六個 extrinsic，自由度合計 11。',
         ],
         takeaway: '把 DLT 當成「由點對應恢復相機」的入口，會比把它當成一大串公式更容易理解。',
@@ -93,10 +91,9 @@ const course = {
       {
         short: '投影模型',
         title: '3D 點如何投影到影像平面？',
-        objective: '把抽象的 x = PX 變成幾何畫面：相機中心、影像平面、投影射線與像點位置。',
         body: [
           '這是一個透視投影模型。每一個世界點都沿著一條射線穿過投影中心，落到影像平面上。',
-          'P 不是神祕矩陣，而是把內參與外參包起來的緊湊映射。先在幾何上理解它，公式才不會變成純符號操作。',
+          'P 是由內參矩陣 K 和外參 [R | t] 組成的完整投影矩陣，也就是 P = K[R | t]。',
         ],
         takeaway: '先把 x = PX 看成幾何投影，再去接受後面的線性化，學習曲線會順很多。',
         formulaTitle: '幾何與矩陣如何連起來',
@@ -116,9 +113,8 @@ const course = {
       {
         short: '最少點數',
         title: '為什麼至少要 6 個控制點？',
-        objective: '把「11 個未知數、每點提供 2 個方程」這件事做成可直接操作的數量感。',
         body: [
-          '這裡有一個關鍵觀念切換：每一個點對應，最終只提供兩條獨立觀測方程。',
+          '每一個點對應，最終只提供兩條獨立觀測方程，因為影像點只有 u、v 兩個座標，而齊次形式中的整體尺度不提供額外獨立約束。',
           '因此若要解 11 個自由度，至少要有 6 點——5 點只給出 10 條方程，資訊還不夠。',
         ],
         takeaway: '6 點不是記憶題，而是由未知數與觀測數量直接推導出來的下限。',
@@ -140,7 +136,6 @@ const course = {
       {
         short: '建立 M',
         title: '如何把投影問題寫成線性系統？',
-        objective: '把每個點產生的兩條方程組成矩陣 M，讓使用者理解為什麼最後會得到 Mp = 0。',
         body: [
           '把 P 展成一個 12 維向量 p，再把每個點對應轉成兩列線性方程。',
           '當所有控制點堆起來之後，就形成矩陣 M。重點不是死背每列係數，而是理解每個點都在為同一個 p 提供限制。',
@@ -163,7 +158,6 @@ const course = {
       {
         short: 'SVD 求 P',
         title: '怎麼從 M 找到投影矩陣 P？',
-        objective: '說清楚 DLT 為什麼使用 SVD：它在找的是 M 的 null space，實務上取最小 singular value 對應向量。',
         body: [
           '對 M 做 SVD，取對應最小 singular value 的 singular vector，把它 reshape 回 3×4，就得到 P。',
           '不需要深入 SVD 的完整推導，只要掌握它的作用：找出最符合全部觀測資料的零空間方向。',
@@ -187,7 +181,6 @@ const course = {
       {
         short: '分解與限制',
         title: '如何從 P 拆回 K、R、t？哪些情況會失敗？',
-        objective: '把 QR 分解、相機中心與共平面退化連成一個收尾，讓使用者知道 DLT 到哪裡結束、哪裡開始不穩。',
         body: [
           '若想把 P 拆回相機內外參，可以從 H 與 h 出發：先求相機中心，再對 H⁻¹ 做 QR 分解。',
           '實務上有一個關鍵限制：控制點若共平面，矩陣 M 會出現 rank deficiency，DLT 解會變得不穩。',
@@ -237,9 +230,8 @@ const course = {
       {
         short: 'Problem',
         title: 'What problem does DLT actually solve?',
-        objective: 'Given 3D control points X and their 2D image correspondences x, estimate the projection matrix P and then recover camera intrinsics and extrinsics.',
         body: [
-          'DLT does not only localize the camera — it also estimates the calibration matrix K at the same time.',
+          'When camera intrinsics are unknown, DLT can estimate the full projection matrix from 3D–2D correspondences; when intrinsics are known, DLT can also be used for camera pose estimation.',
           'This is not just spatial resection. We solve for five intrinsic and six extrinsic parameters: 11 degrees of freedom in total.',
         ],
         takeaway: 'DLT makes more sense when framed as a camera-recovery pipeline rather than as a long list of formulas.',
@@ -260,10 +252,9 @@ const course = {
       {
         short: 'Projection',
         title: 'How does a 3D point land on the image plane?',
-        objective: 'Turn the abstract x = PX relation into geometry: projection center, image plane, rays, and image observations.',
         body: [
           'This is a perspective camera model. Every world point travels along a ray through the projection center and lands on the image plane.',
-          'P is not a mysterious matrix — it is simply the compact encoding of intrinsics and extrinsics. Understand the geometry first, and the algebra follows naturally.',
+          'P is the full projection matrix composed of the intrinsic matrix K and the extrinsics [R | t], that is, P = K[R | t].',
         ],
         takeaway: 'Once x = PX feels geometric, the later linearization becomes much easier to accept.',
         formulaTitle: 'Linking geometry to the matrix',
@@ -283,9 +274,8 @@ const course = {
       {
         short: 'Minimum Points',
         title: 'Why do we need at least 6 control points?',
-        objective: 'Turn “11 unknowns and 2 equations per point” into something learners can manipulate and feel numerically.',
         body: [
-          'Here is the key counting argument: each correspondence contributes only two independent observation equations.',
+          'Each correspondence contributes only two independent observation equations, because an image point has only u and v coordinates, while the overall homogeneous scale does not add another independent constraint.',
           'Estimating 11 degrees of freedom therefore requires at least 6 points — 5 points give only 10 equations, which is not enough.',
         ],
         takeaway: 'The 6-point requirement is not a fact to memorize. It follows directly from unknown count versus observation count.',
@@ -307,7 +297,6 @@ const course = {
       {
         short: 'Build M',
         title: 'How is the problem turned into a linear system?',
-        objective: 'Show how each correspondence contributes two rows, so learners understand why everything becomes Mp = 0.',
         body: [
           'Vectorize P into a 12-dimensional vector p, then rewrite each correspondence as two linear equations.',
           'Stack all those rows together and you get one matrix M. Every control point constrains the same unknown p — none of them are isolated.',
@@ -330,7 +319,6 @@ const course = {
       {
         short: 'Solve P',
         title: 'How do we recover the projection matrix P from M?',
-        objective: 'Explain why SVD is used: we are looking for the null space of M, approximated by the singular vector of the smallest singular value.',
         body: [
           'Compute the SVD of M, take the singular vector for the smallest singular value, and reshape it into a 3×4 matrix — that is P.',
           'No full linear algebra chapter needed here. The key point is that SVD finds the best null-space direction supported by all observations.',
@@ -354,7 +342,6 @@ const course = {
       {
         short: 'Decompose',
         title: 'How do we recover K, R, t, and when does DLT fail?',
-        objective: 'Close the lesson by connecting QR decomposition, camera center recovery, and planar degeneracy.',
         body: [
           'Split P into H and h: invert H to recover the camera center, then QR-decompose H⁻¹ to separate intrinsics from rotation.',
           'There is one crucial practical limit: if control points lie on a plane, M loses rank and the DLT solution becomes unstable.',
@@ -531,6 +518,19 @@ imagePlaneFrame.rotation.copy(imagePlane.rotation);
 world.add(imagePlane);
 world.add(imagePlaneFrame);
 
+const planeAxesGroup = new THREE.Group();
+const planeOriginMarker = new THREE.Mesh(
+  new THREE.SphereGeometry(0.05, 18, 18),
+  new THREE.MeshBasicMaterial({ color: 0xebcb8b })
+);
+const planeAxes = new THREE.LineSegments(
+  new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({ color: 0xebcb8b, transparent: true, opacity: 0.85 })
+);
+planeAxesGroup.add(planeOriginMarker);
+planeAxesGroup.add(planeAxes);
+imagePlane.add(planeAxesGroup);
+
 const pointPairs = [];
 const projectedUv = [];
 const cameraHoverMaterials = [
@@ -543,8 +543,44 @@ function pseudoNoise(seed) {
   return value - Math.floor(value);
 }
 
+function makeTextSprite(text) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 160;
+  canvas.height = 64;
+  const context = canvas.getContext('2d');
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.font = '600 20px Inter, Noto Sans TC, sans-serif';
+  context.fillStyle = '#EBCB8B';
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText(text, canvas.width / 2, canvas.height / 2);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false })
+  );
+  sprite.scale.set(0.38, 0.15, 1);
+  return sprite;
+}
+
+const planeAxisLabels = {
+  origin: makeTextSprite('(u,v)=(0,0)'),
+  posU: makeTextSprite('+u'),
+  negU: makeTextSprite('-u'),
+  posV: makeTextSprite('+v'),
+  negV: makeTextSprite('-v'),
+};
+Object.values(planeAxisLabels).forEach((sprite) => {
+  planeAxesGroup.add(sprite);
+});
+
 function formatVector(vector) {
   return `x: ${vector.x.toFixed(2)}\ny: ${vector.y.toFixed(2)}\nz: ${vector.z.toFixed(2)}`;
+}
+
+function formatImagePoint(uv) {
+  return `u: ${uv.u.toFixed(3)}\nv: ${uv.v.toFixed(3)}`;
 }
 
 function setHoverCard(title, body) {
@@ -588,10 +624,11 @@ function hoverInfoForObject(object) {
     };
   }
   if (object.userData.hoverKind === 'projection') {
+    const uv = projectedUv[object.userData.pointIndex];
     return {
       kind: 'projection',
       title: `Image Point ${object.userData.pointIndex + 1}`,
-      body: formatVector(position),
+      body: uv ? formatImagePoint(uv) : 'u: -\nv: -',
     };
   }
   return null;
@@ -679,6 +716,7 @@ function updateImagePlaneGeometry() {
   imagePlane.geometry = new THREE.PlaneGeometry(planeMetrics.width, planeMetrics.height);
   imagePlaneFrame.geometry.dispose();
   imagePlaneFrame.geometry = new THREE.EdgesGeometry(new THREE.PlaneGeometry(planeMetrics.width, planeMetrics.height));
+  updatePlaneAxes();
 }
 
 refreshPlaneCenter();
@@ -779,6 +817,26 @@ function updateFrustum() {
   frustumSegments.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
 }
 
+function updatePlaneAxes() {
+  const uExtent = planeMetrics.halfWidth * 0.76;
+  const vExtent = planeMetrics.halfHeight * 0.72;
+  const zOffset = 0.03;
+  const positions = [
+    -uExtent, 0, zOffset, uExtent, 0, zOffset,
+    0, -vExtent, zOffset, 0, vExtent, zOffset,
+  ];
+  planeAxes.geometry.dispose();
+  planeAxes.geometry = new THREE.BufferGeometry();
+  planeAxes.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+
+  planeOriginMarker.position.set(0, 0, zOffset);
+  planeAxisLabels.origin.position.set(0.42, 0.12, zOffset);
+  planeAxisLabels.posU.position.set(-uExtent - 0.1, 0, zOffset);
+  planeAxisLabels.negU.position.set(uExtent + 0.1, 0, zOffset);
+  planeAxisLabels.posV.position.set(0, vExtent + 0.08, zOffset);
+  planeAxisLabels.negV.position.set(0, -vExtent - 0.08, zOffset);
+}
+
 function projectToImagePlane(point, index) {
   const pointWorld = world.localToWorld(point.clone());
   const centerWorld = opticalCenter.getWorldPosition(new THREE.Vector3());
@@ -786,7 +844,7 @@ function projectToImagePlane(point, index) {
   const depth = Math.max(0.28, -pointLocal.x);
   let planeX = (pointLocal.z * planeMetrics.distance) / depth;
   let planeY = (pointLocal.y * planeMetrics.distance) / depth;
-  let u = THREE.MathUtils.clamp(planeX / planeMetrics.halfWidth, -0.98, 0.98);
+  let u = THREE.MathUtils.clamp(-planeX / planeMetrics.halfWidth, -0.98, 0.98);
   let v = THREE.MathUtils.clamp(planeY / planeMetrics.halfHeight, -0.98, 0.98);
 
   const noiseAmount = state.noiseLevel / 180;
@@ -794,7 +852,7 @@ function projectToImagePlane(point, index) {
   const noiseY = (pseudoNoise(index + 15) - 0.5) * noiseAmount * 2.2;
   u = THREE.MathUtils.clamp(u + noiseX, -0.98, 0.98);
   v = THREE.MathUtils.clamp(v + noiseY, -0.98, 0.98);
-  planeX = planeMetrics.halfWidth * u;
+  planeX = -planeMetrics.halfWidth * u;
   planeY = planeMetrics.halfHeight * v;
 
   projectedUv[index] = { u, v };
@@ -843,6 +901,7 @@ function stageFlags() {
     showRays: step >= 2,
     showProjectionPoints: step >= 1,
     showMetrics: step >= 2,
+    showPlaneAxes: step === 3,
     emphasizeSolve: step >= 4,
     emphasizeWarnings: step >= 5,
   };
@@ -901,7 +960,6 @@ function renderStep(texts) {
   ui.planeDistanceValue.textContent = `${Math.round(state.planeDistanceScale * 100)}%`;
   ui.lessonStepBadge.textContent = `${step.short} · ${state.stepIndex + 1}/${texts.steps.length}`;
   ui.lessonTitle.textContent = step.title;
-  ui.lessonObjective.textContent = step.objective;
   ui.lessonCopy.innerHTML = step.body.map((paragraph) => `<p>${paragraph}</p>`).join('');
   ui.lessonTakeaway.innerHTML = `<p><strong>Take-away:</strong> ${step.takeaway}</p>`;
   ui.formulaTitle.textContent = step.formulaTitle;
@@ -923,6 +981,7 @@ function updateVisualState() {
   const flags = stageFlags();
   raysGroup.visible = flags.showRays;
   projectionPointsGroup.visible = flags.showProjectionPoints;
+  planeAxesGroup.visible = flags.showPlaneAxes;
   frustumSegments.visible = !state.cameraPov;
   cameraBody.visible = !state.cameraPov;
   lens.visible = !state.cameraPov;
