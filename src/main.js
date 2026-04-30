@@ -8,7 +8,6 @@ const ui = {
   lessonStepBadge: document.getElementById('lesson-step-badge'),
   lessonTitle: document.getElementById('lesson-title'),
   lessonCopy: document.getElementById('lesson-copy'),
-  lessonTakeaway: document.getElementById('lesson-takeaway'),
   prevStep: document.getElementById('prev-step'),
   nextStep: document.getElementById('next-step'),
   formulaTitle: document.getElementById('formula-title'),
@@ -26,9 +25,6 @@ const ui = {
   planeDistanceValue: document.getElementById('plane-distance-value'),
   planarToggle: document.getElementById('planar-toggle'),
   planarLabel: document.getElementById('planar-label'),
-  stageTitle: document.getElementById('stage-title'),
-  stageDescription: document.getElementById('stage-description'),
-  statusPill: document.getElementById('status-pill'),
   statusTitle: document.getElementById('status-title'),
   statusList: document.getElementById('status-list'),
   legendTitle: document.getElementById('legend-title'),
@@ -60,9 +56,6 @@ const course = {
     statusTitle: '目前狀態',
     prevLabel: '上一章',
     nextLabel: '下一章',
-    statusPillReady: '可直接估計',
-    statusPillFew: '資訊不足',
-    statusPillPlanar: '共平面退化',
     stabilityStrong: '良好',
     stabilityWeak: '不足',
     stabilityPlanar: '退化',
@@ -75,9 +68,7 @@ const course = {
         title: 'DLT 要解的是哪一件事？',
         body: [
           '當相機內參未知時，DLT 可由 3D 控制點與 2D 像點對應估計完整的投影矩陣；當相機內參已知時，DLT 也可用於相機姿態估計。',
-          '這不是只有外方位的 spatial resection，而是同時估計五個 intrinsic 與六個 extrinsic，自由度合計 11。',
         ],
-        takeaway: '把 DLT 當成「由點對應恢復相機」的入口，會比把它當成一大串公式更容易理解。',
         formulaTitle: '核心方程',
         formula: `
           <p>DLT 的起點就是齊次投影關係：</p>
@@ -96,10 +87,9 @@ const course = {
         short: '投影模型',
         title: '3D 點如何投影到影像平面？',
         body: [
-          '這是一個透視投影模型。每一個世界點都沿著一條射線穿過投影中心，落到影像平面上。',
-          'P 是由內參矩陣 K 和外參 [R | t] 組成的完整投影矩陣，也就是 P = K[R | t]。',
+          '每一個世界點都沿著一條射線穿過投影中心，落到影像平面上。',
+          'P 是由內參矩陣 K 和外參 [R | t] 組成的完整投影矩陣，也就是 P = K[R | t]；在這個模型裡，一般可視為同時涉及五個 intrinsic 與六個 extrinsic，自由度合計 11。',
         ],
-        takeaway: '先把 x = PX 看成幾何投影，再去接受後面的線性化，學習曲線會順很多。',
         formulaTitle: '幾何與矩陣如何連起來',
         formula: `
           <p>投影矩陣可拆成：</p>
@@ -121,7 +111,6 @@ const course = {
           '每一個點對應，最終只提供兩條獨立觀測方程，因為影像點只有 u、v 兩個座標，而齊次形式中的整體尺度不提供額外獨立約束。',
           '因此若要解 11 個自由度，至少要有 6 點——5 點只給出 10 條方程，資訊還不夠。',
         ],
-        takeaway: '6 點不是記憶題，而是由未知數與觀測數量直接推導出來的下限。',
         formulaTitle: '最小觀測數量',
         formula: `
           <p>DLT 估計的未知自由度為：</p>
@@ -141,10 +130,9 @@ const course = {
         short: '建立 M',
         title: '如何把投影問題寫成線性系統？',
         body: [
-          '把 P 展成一個 12 維向量 p；P 雖然有 3 × 4 = 12 個元素，但因為整體尺度不影響投影結果，所以實際只有 11 個自由度。接著再把每個點對應轉成兩列線性方程。',
-          '當所有控制點堆起來之後，就形成矩陣 M；其中每兩列對應一組 3D–2D 點對應對投影矩陣 P 的限制。',
+          '首先，將投影矩陣 P 展開為 12 維向量 p。雖然 P 擁有 12 個元素，但由於投影具備尺度不變性，因此其本質上僅有 11 個自由度。',
+          '針對每一組 3D–2D 點對，可推導出兩條線性約束方程。將所有控制點的約束匯總後，即可建構出係數矩陣 M；其中每兩列代表一組點對對投影矩陣 p 的線性限制，最終形成 Mp = 0 的齊次線性系統。',
         ],
-        takeaway: '每個控制點不是孤立存在，而是在共同約束同一個投影矩陣。',
         formulaTitle: '線性系統的標準型',
         formula: `
           <p>將投影矩陣向量化後，可把所有點對應整理成：</p>
@@ -163,10 +151,10 @@ const course = {
         short: 'SVD 求 P',
         title: '怎麼從 M 找到投影矩陣 P？',
         body: [
-          '對 M 做 SVD，取對應最小 singular value 的 singular vector，把它 reshape 回 3×4，就得到 P。',
-          '不需要深入 SVD 的完整推導，只要掌握它的作用：找出最符合全部觀測資料的零空間方向。',
+          '首先，對矩陣 M 進行奇異值分解（SVD），得到 Σ 與 V^T。由於對角線上的奇異值 σ 已依序由大到小排列，最小的奇異值 σ_12 會位於 Σ 的最後一個對角位置。',
+          '我們需要的解，正是與 σ_12 對應的右奇異向量。在程式實作中，由於 svd 函式通常回傳轉置矩陣 V^T，我們直接取 V^T 的最後一個列向量即為 v_min。',
+          '最後，將這個 12 × 1 的向量重新排列為 3 × 4 矩陣，便能得到最終的投影矩陣 P。',
         ],
-        takeaway: 'DLT 的吸引力在於它是直接解，不需要初始值；但也因此它沒有把量測不確定性完整建模進去。',
         formulaTitle: 'SVD 與 null space',
         formula: `
           <p>對矩陣 $M$ 進行奇異值分解：</p>
@@ -186,10 +174,10 @@ const course = {
         short: '分解與限制',
         title: '如何從 P 拆回 K、R、t？哪些情況會失敗？',
         body: [
-          '若想把 P 拆回相機內外參，可以從 H 與 h 出發：先求相機中心，再對 H⁻¹ 做 QR 分解。',
-          '實務上有一個關鍵限制：控制點若共平面，矩陣 M 會出現 rank deficiency，DLT 解會變得不穩。',
+          '從 P 矩陣還原相機參數的過程，首先需要將 3 × 4 的投影矩陣拆解為一個 3 × 3 的左側矩陣 H 與一個 3 × 1 的平移向量 h。由於 P 描述了從世界座標到影像座標的轉換，我們可以直接透過 C = -H⁻¹h 計算出相機中心在世界座標系中的絕對位置。',
+          '接著，為了從 H 中進一步分離出內參和姿態，標準做法是對 H 進行 RQ 分解，將其拆解為一個上三角矩陣 K 與一個正交矩陣 R。這裡的 K 代表相機內參數，包含焦距與主點座標，而 R 則代表相機的旋轉矩陣。',
+          '然而，這種還原方法在特定幾何條件下會變得非常脆弱。最常見的失敗情況發生在所有空間控制點趨近於共平面或共線時，也就是所謂的退化配置。在這種狀態下，建構 DLT 的設計矩陣 M 會趨於秩虧，導致 SVD 分解無法穩定地鎖定唯一的最小奇異向量，最終解出的投影矩陣 P 會夾雜大量數值雜訊。此外，若 H 本身因投影幾何異常而趨近不可逆，後續的矩陣分解與相機中心推算也將無法進行。',
         ],
-        takeaway: '教學頁的終點不應只是「解出 P」，而是讓使用者知道什麼時候能相信它、什麼時候必須警覺。',
         formulaTitle: '分解與退化',
         formula: `
           <p>若將 $P$ 拆成 $P = [H \\mid h]$，則相機中心可寫成：</p>
@@ -221,9 +209,6 @@ const course = {
     statusTitle: 'Current State',
     prevLabel: 'Previous',
     nextLabel: 'Next',
-    statusPillReady: 'Directly solvable',
-    statusPillFew: 'Insufficient data',
-    statusPillPlanar: 'Planar degeneracy',
     stabilityStrong: 'Strong',
     stabilityWeak: 'Weak',
     stabilityPlanar: 'Degenerate',
@@ -236,9 +221,7 @@ const course = {
         title: 'What problem does DLT actually solve?',
         body: [
           'When camera intrinsics are unknown, DLT can estimate the full projection matrix from 3D–2D correspondences; when intrinsics are known, DLT can also be used for camera pose estimation.',
-          'This is not just spatial resection. We solve for five intrinsic and six extrinsic parameters: 11 degrees of freedom in total.',
         ],
-        takeaway: 'DLT makes more sense when framed as a camera-recovery pipeline rather than as a long list of formulas.',
         formulaTitle: 'Core equation',
         formula: `
           <p>The starting point is the homogeneous projection relation:</p>
@@ -257,10 +240,9 @@ const course = {
         short: 'Projection',
         title: 'How does a 3D point land on the image plane?',
         body: [
-          'This is a perspective camera model. Every world point travels along a ray through the projection center and lands on the image plane.',
-          'P is the full projection matrix composed of the intrinsic matrix K and the extrinsics [R | t], that is, P = K[R | t].',
+          'Every world point travels along a ray through the projection center and lands on the image plane.',
+          'P is the full projection matrix composed of the intrinsic matrix K and the extrinsics [R | t], that is, P = K[R | t]; in this model that typically means five intrinsic and six extrinsic degrees of freedom, 11 in total.',
         ],
-        takeaway: 'Once x = PX feels geometric, the later linearization becomes much easier to accept.',
         formulaTitle: 'Linking geometry to the matrix',
         formula: `
           <p>The projection matrix can be factorized as:</p>
@@ -282,7 +264,6 @@ const course = {
           'Each correspondence contributes only two independent observation equations, because an image point has only u and v coordinates, while the overall homogeneous scale does not add another independent constraint.',
           'Estimating 11 degrees of freedom therefore requires at least 6 points — 5 points give only 10 equations, which is not enough.',
         ],
-        takeaway: 'The 6-point requirement is not a fact to memorize. It follows directly from unknown count versus observation count.',
         formulaTitle: 'Minimum number of observations',
         formula: `
           <p>DLT estimates:</p>
@@ -302,10 +283,9 @@ const course = {
         short: 'Build M',
         title: 'How is the problem turned into a linear system?',
         body: [
-          'Vectorize P into a 12-dimensional vector p; although P has 3 × 4 = 12 entries, it has only 11 degrees of freedom because the overall scale does not affect the projection. Then rewrite each correspondence as two linear equations.',
-          'Stack all those rows together and you get one matrix M; each pair of rows corresponds to one 3D–2D correspondence constraining the projection matrix P.',
+          'First, expand the projection matrix P into a 12-dimensional vector p. Although P has 12 entries, projection is scale-invariant, so it has only 11 effective degrees of freedom.',
+          'Each 3D–2D correspondence yields two linear constraint equations. Stacking the constraints from all control points forms the coefficient matrix M, where every two rows represent the linear restriction imposed by one correspondence on the projection vector p. This leads to the homogeneous linear system Mp = 0.',
         ],
-        takeaway: 'Control points are not isolated examples. They collectively constrain one shared projection matrix.',
         formulaTitle: 'Standard linear form',
         formula: `
           <p>After vectorizing the projection matrix, all correspondences can be written as:</p>
@@ -324,10 +304,10 @@ const course = {
         short: 'Solve P',
         title: 'How do we recover the projection matrix P from M?',
         body: [
-          'Compute the SVD of M, take the singular vector for the smallest singular value, and reshape it into a 3×4 matrix — that is P.',
-          'No full linear algebra chapter needed here. The key point is that SVD finds the best null-space direction supported by all observations.',
+          'First, apply singular value decomposition (SVD) to M to obtain Σ and V^T. Since the diagonal singular values σ are ordered from largest to smallest, the smallest singular value σ_12 appears at the last diagonal position of Σ.',
+          'The solution we need is the right singular vector associated with σ_12. In practical implementations, because the svd routine usually returns the transposed matrix V^T, we directly take the last row of V^T as v_min.',
+          'Finally, reshape this 12 × 1 vector into a 3 × 4 matrix to obtain the projection matrix P.',
         ],
-        takeaway: 'DLT is attractive because it is a direct method with no initial guess, but that also means it does not explicitly model uncertainty.',
         formulaTitle: 'SVD and the null space',
         formula: `
           <p>Perform singular value decomposition:</p>
@@ -347,10 +327,10 @@ const course = {
         short: 'Decompose',
         title: 'How do we recover K, R, t, and when does DLT fail?',
         body: [
-          'Split P into H and h: invert H to recover the camera center, then QR-decompose H⁻¹ to separate intrinsics from rotation.',
-          'There is one crucial practical limit: if control points lie on a plane, M loses rank and the DLT solution becomes unstable.',
+          'Recovering camera parameters from P starts by splitting the 3 × 4 projection matrix into a 3 × 3 left block H and a 3 × 1 translation vector h. Because P maps world coordinates to image coordinates, we can directly compute the camera center in the world frame through C = -H⁻¹h.',
+          'Next, to separate intrinsics from pose, the standard approach is to apply an RQ decomposition to H, factorizing it into an upper-triangular matrix K and an orthogonal matrix R. Here K represents the camera intrinsics, including focal lengths and principal point, while R is the camera rotation matrix.',
+          'However, this recovery becomes fragile under certain geometric conditions. The most common failure occurs when all control points approach a planar or collinear configuration, which is a degenerate case. Then the DLT design matrix M becomes close to rank deficient, so the SVD can no longer stably isolate a unique smallest singular vector, and the recovered projection matrix P becomes contaminated by numerical noise. In addition, if H itself becomes nearly singular because of pathological projection geometry, the later matrix factorization and camera-center recovery also break down.',
         ],
-        takeaway: 'A strong teaching ending is not only “we solved P,” but also “we know when to trust the solution and when not to.”',
         formulaTitle: 'Decomposition and degeneracy',
         formula: `
           <p>If we split $P$ into $P = [H \\mid h]$, the camera center becomes:</p>
@@ -928,28 +908,26 @@ function stageFlags() {
   };
 }
 
-function statusKind(texts) {
-  if (state.planar) {
-    return { label: texts.statusPillPlanar, className: 'status-pill danger' };
-  }
-  if (state.pointCount < 6) {
-    return { label: texts.statusPillFew, className: 'status-pill warning' };
-  }
-  return { label: texts.statusPillReady, className: 'status-pill' };
-}
-
 function renderMatrixCard() {
   const rows = state.pointCount * 2;
   const cols = 12;
+  if (state.stepIndex === 4) {
+    ui.matrixDimensions.innerHTML = `M<sup>${rows}&times;${cols}</sup> = U&Sigma;V<sup>T</sup>`;
+    return;
+  }
   ui.matrixDimensions.innerHTML = `M<sup>${rows}&times;${cols}</sup>`;
 }
 
 function renderProjectionCard() {
+  if (state.stepIndex === 4) {
+    ui.projectionDimensions.innerHTML = `P = K[R&#8741;t] = reshape(v<sub>min</sub>, 3, 4)<sup>3&times;4</sup>`;
+    return;
+  }
   ui.projectionDimensions.innerHTML = `P = K[R&#8741;t]<sup>3&times;4</sup>`;
 }
 
 function updateMatrixCardPosition() {
-  if (state.stepIndex !== 3 || controlPointsGroup.children.length === 0) {
+  if (![3, 4].includes(state.stepIndex) || controlPointsGroup.children.length === 0) {
     return;
   }
   const visibleControls = controlPointsGroup.children.filter((mesh) => mesh.visible);
@@ -1009,7 +987,6 @@ function setStepIndex(nextIndex) {
 
 function renderStep(texts) {
   const step = texts.steps[state.stepIndex];
-  const status = statusKind(texts);
   ui.heroTitle.textContent = texts.heroTitle;
   ui.heroLead.textContent = texts.heroLead;
   ui.controlsTitle.textContent = texts.controlsTitle;
@@ -1032,13 +1009,8 @@ function renderStep(texts) {
   ui.lessonStepBadge.textContent = `${step.short} · ${state.stepIndex + 1}/${texts.steps.length}`;
   ui.lessonTitle.textContent = step.title;
   ui.lessonCopy.innerHTML = step.body.map((paragraph) => `<p>${paragraph}</p>`).join('');
-  ui.lessonTakeaway.innerHTML = `<p><strong>Take-away:</strong> ${step.takeaway}</p>`;
   ui.formulaTitle.textContent = step.formulaTitle;
   ui.formulaBody.innerHTML = step.formula;
-  ui.stageTitle.textContent = step.stageTitle;
-  ui.stageDescription.textContent = step.stageDescription;
-  ui.statusPill.textContent = status.label;
-  ui.statusPill.className = status.className;
   ui.statusList.innerHTML = '';
   step.statusLines.forEach(([label, value]) => {
     const li = document.createElement('li');
@@ -1057,7 +1029,7 @@ function updateVisualState() {
   raysGroup.visible = flags.showRays;
   projectionPointsGroup.visible = flags.showProjectionPoints;
   planeAxesGroup.visible = flags.showPlaneAxes;
-  ui.matrixCard.classList.toggle('visible', state.stepIndex === 3 && !state.cameraPov);
+  ui.matrixCard.classList.toggle('visible', [3, 4].includes(state.stepIndex) && !state.cameraPov);
   ui.projectionCard.classList.toggle('visible', state.stepIndex >= 1 && !state.cameraPov);
   frustumSegments.visible = !state.cameraPov;
   cameraBody.visible = !state.cameraPov;
@@ -1216,7 +1188,7 @@ function animate() {
   }
   controls.update();
   world.updateMatrixWorld(true);
-  if (state.stepIndex === 3) {
+  if ([3, 4].includes(state.stepIndex)) {
     updateMatrixCardPosition();
   }
   if (state.stepIndex >= 1) {
