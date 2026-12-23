@@ -8,11 +8,12 @@ https://jason9075.github.io/DLT-Interactive-Lesson/
 
 ## Features
 
-- Interactive lesson steps explaining the DLT pipeline
-- 3D scene with control points, camera, image plane, and projected image points
-- Adjustable control-point count, image noise, and image-plane distance
-- Visual explanation of matrix construction, SVD, and projection geometry
-- Bilingual interface in English and Traditional Chinese
+- Eight short steps, each with one key idea, one hands-on task and one quick check
+- One little house used throughout: the same corners appear in the 3D scene, the photo and the numbers
+- A real normalised DLT solver running in the browser, so every matrix, singular value and camera is computed live
+- Experiments for too few points, pixel noise, focal length, matrix scale and near-coplanar points
+- Hover any underlined term for a plain explanation
+- Bilingual interface in Traditional Chinese and English; link to a step with `#1` to `#8`
 
 ## Local Development
 
@@ -33,8 +34,15 @@ just dev
 
 ## Project Structure
 
-- `index.html` — page shell, styles, and UI layout
-- `src/main.js` — Three.js scene, lesson content, and interaction logic
+- `index.html` — page shell
+- `src/styles.css` — layout and visual design
+- `src/content.js` — lesson text in both languages
+- `src/main.js` — state, step logic, and interactions
+- `src/scene.js` — Three.js scene
+- `src/panels.js` — photo, matrices, tables, and singular value chart
+- `src/dlt.js` — DLT, SVD, and camera decomposition (no dependencies)
+- `src/house.js` — house geometry and control points
+- `src/noise.js` — repeatable measurement noise
 - `Justfile` — local development commands
 - `flake.nix` — Nix development environment
 

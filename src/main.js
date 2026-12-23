@@ -1,1167 +1,400 @@
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { decompose, makeCamera, norm, project, solveDLT, sub } from './dlt.js';
+import { gaussian } from './noise.js';
+import { CONTROL_POINTS, flatten } from './house.js';
+import { course } from './content.js';
+import { createScene } from './scene.js';
+import { numbers, photo, photoLegend } from './panels.js';
 
-const ui = {
-  heroTitle: document.getElementById('hero-title'),
-  heroLead: document.getElementById('hero-lead'),
-  languageToggle: document.getElementById('language-toggle'),
-  lessonStepBadge: document.getElementById('lesson-step-badge'),
-  lessonTitle: document.getElementById('lesson-title'),
-  lessonCopy: document.getElementById('lesson-copy'),
-  prevStep: document.getElementById('prev-step'),
-  nextStep: document.getElementById('next-step'),
-  formulaTitle: document.getElementById('formula-title'),
-  formulaBody: document.getElementById('formula-body'),
-  controlsTitle: document.getElementById('controls-title'),
-  controlsNote: document.getElementById('controls-note'),
-  pointsLabel: document.getElementById('points-label'),
-  pointCount: document.getElementById('point-count'),
-  pointCountValue: document.getElementById('point-count-value'),
-  noiseLabel: document.getElementById('noise-label'),
-  noiseLevel: document.getElementById('noise-level'),
-  noiseLevelValue: document.getElementById('noise-level-value'),
-  planeDistanceLabel: document.getElementById('plane-distance-label'),
-  planeDistance: document.getElementById('plane-distance'),
-  planeDistanceValue: document.getElementById('plane-distance-value'),
-  planarToggle: document.getElementById('planar-toggle'),
-  planarLabel: document.getElementById('planar-label'),
-  statusTitle: document.getElementById('status-title'),
-  statusList: document.getElementById('status-list'),
-  legendTitle: document.getElementById('legend-title'),
-  legendPoints: document.getElementById('legend-points'),
-  legendProjection: document.getElementById('legend-projection'),
-  canvas: document.getElementById('canvas'),
-  hoverCard: document.getElementById('hover-card'),
-  hoverTitle: document.getElementById('hover-title'),
-  hoverBody: document.getElementById('hover-body'),
-  matrixCard: document.getElementById('matrix-card'),
-  matrixDimensions: document.getElementById('matrix-dimensions'),
-  projectionCard: document.getElementById('projection-card'),
-  projectionDimensions: document.getElementById('projection-dimensions'),
-};
+const $ = (id) => document.getElementById(id);
+const CAMERA_CENTER = [6.4, 2.6, 4.6];
+const CAMERA_TARGET = [1.2, 0.95, 0.9];
+const DEFAULTS = { count: 8, noise: 0, focal: 800, lambda: 1, flatten: 0 };
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-const course = {
-  zhTW: {
-    heroTitle: 'DLT 互動教學頁',
-    heroLead: '從已知 3D 控制點與 2D 像點對應，逐步走到投影矩陣 P，再拆成相機內參與外參。',
-    controlsTitle: '互動實驗',
-    controlsNote: '先看步驟，再調整控制點數量、影像雜訊與共平面條件，觀察 DLT 能否穩定解出。',
-    pointsLabel: '控制點數量',
-    noiseLabel: '影像量測雜訊',
-    planeDistanceLabel: '影像平面距離',
-    planarLabel: '把控制點壓到同一平面',
-    legendTitle: '視覺圖例',
-    legendPoints: '紅點：3D 控制點',
-    legendProjection: '綠點：投影後的像點',
-    statusTitle: '目前狀態',
-    prevLabel: '上一章',
-    nextLabel: '下一章',
-    steps: [
-      {
-        short: '問題定義',
-        title: 'DLT 要解的是哪一件事？',
-        body: [
-          'DLT 是 Direct Linear Transform 的縮寫，直譯就是「直接線性轉換」。',
-          '當相機內參未知時，DLT 可由 3D 控制點與 2D 像點對應估計完整的投影矩陣；當相機內參已知時，DLT 也可用於相機姿態估計。',
-        ],
-        formulaTitle: '核心方程',
-        formula: `
-          <p>DLT 的起點就是齊次投影關係：</p>
-          <p>$$x = P X$$</p>
-          <p>其中 $x \\in \\mathbb{P}^2$、$X \\in \\mathbb{P}^3$，而 $P$ 是 $3 \\times 4$ 的投影矩陣。</p>
-        `,
-        statusLines: [
-          ['已知', '3D 控制點座標與 2D 像點對應'],
-          ['未知', '投影矩陣 P 與相機參數'],
-          ['目標', '建立世界到影像的完整映射'],
-        ],
-      },
-      {
-        short: '投影模型',
-        title: '3D 點如何投影到影像平面？',
-        body: [
-          '每一個世界點都沿著一條射線穿過投影中心，落到影像平面上。',
-          'P 是由內參矩陣 K 和外參 [R | t] 組成的完整投影矩陣，也就是 P = K[R | t]；在這個模型裡，一般可視為同時涉及五個 intrinsic 與六個 extrinsic，自由度合計 11。',
-        ],
-        formulaTitle: '幾何與矩陣如何連起來',
-        formula: `
-          <p>投影矩陣可拆成：</p>
-          <p>$$P = K[R \\mid t]$$</p>
-          <p>$K$ 收納內參，$R, t$ 收納相機姿態與位置。DLT 先估計整體的 $P$，再往回拆。</p>
-        `,
-        statusLines: [
-          ['相機中心', '所有投影射線都穿過同一個中心'],
-          ['影像平面', '綠色像點落在固定平面上'],
-          ['整體模型', 'P 把幾何與校正參數綁在一起'],
-        ],
-      },
-      {
-        short: '最少點數',
-        title: '為什麼至少要 6 個控制點？',
-        body: [
-          '每一個點對應，最終只提供兩條獨立觀測方程，因為影像點只有 u、v 兩個座標，而齊次形式中的整體尺度不提供額外獨立約束。',
-          '因此若要解 11 個自由度，至少要有 6 點——5 點只給出 10 條方程，資訊還不夠。',
-        ],
-        formulaTitle: '最小觀測數量',
-        formula: `
-          <p>DLT 估計的未知自由度為：</p>
-          <p>$$11 = 5\\text{ intrinsics} + 6\\text{ extrinsics}$$</p>
-          <p>每個控制點提供兩條方程，因此至少需要：</p>
-          <p>$$\\left\\lceil\\frac{11}{2}\\right\\rceil = 6$$</p>
-        `,
-        statusLines: [
-          ['未知數', '固定為 11 個自由度'],
-          ['每點貢獻', '2 條觀測方程'],
-          ['下限', '6 點才開始有可解性'],
-        ],
-      },
-      {
-        short: '建立 M',
-        title: '如何把投影問題寫成線性系統？',
-        body: [
-          '首先，將投影矩陣 P 展開為 12 維向量 p。雖然 P 擁有 12 個元素，但由於投影具備尺度不變性，因此其本質上僅有 11 個自由度。',
-          '針對每一組 3D–2D 點對，可推導出兩條線性約束方程。將所有控制點的約束匯總後，即可建構出係數矩陣 M；其中每兩列代表一組點對對投影矩陣 p 的線性限制，最終形成 Mp = 0 的齊次線性系統。',
-        ],
-        formulaTitle: '線性系統的標準型',
-        formula: `
-          <p>將投影矩陣向量化後，可把所有點對應整理成：</p>
-          <p>$$M p = 0$$</p>
-          <p>其中 $p$ 是 $P$ 的 12 個元素所組成的向量，而每個控制點會在 $M$ 中增加兩列。</p>
-        `,
-        statusLines: [
-          ['輸入', '每個點都有一組 3D 與 2D 對應'],
-          ['轉換', '每個點貢獻兩列到 M'],
-          ['結果', '所有資料都集中成同一個齊次系統'],
-        ],
-      },
-      {
-        short: 'SVD 求 P',
-        title: '怎麼從 M 找到投影矩陣 P？',
-        body: [
-          '首先，對矩陣 M 進行奇異值分解（SVD），得到 Σ 與 V^T。由於對角線上的奇異值 σ 已依序由大到小排列，最小的奇異值 σ_12 會位於 Σ 的最後一個對角位置。',
-          '我們需要的解，正是與 σ_12 對應的右奇異向量。在程式實作中，由於 svd 函式通常回傳轉置矩陣 V^T，我們直接取 V^T 的最後一個列向量即為 v_min。',
-          '最後，將這個 12 × 1 的向量重新排列為 3 × 4 矩陣，便能得到最終的投影矩陣 P。',
-        ],
-        formulaTitle: 'SVD 與 null space',
-        formula: `
-          <p>對矩陣 $M$ 進行奇異值分解：</p>
-          <p>$$M = U\\Sigma V^T$$</p>
-          <p>取最小 singular value 對應的向量 $v_{\\min}$，再重排成：</p>
-          <p>$$P = \\text{reshape}(v_{\\min}, 3, 4)$$</p>
-        `,
-        statusLines: [
-          ['步驟一', '建立矩陣 M'],
-          ['步驟二', '以 SVD 近似 null space'],
-          ['步驟三', '把向量重排成投影矩陣 P'],
-        ],
-      },
-      {
-        short: '分解與限制',
-        title: '如何從 P 拆回 K、R、t？哪些情況會失敗？',
-        body: [
-          '從 P 矩陣還原相機參數的過程，首先需要將 3 × 4 的投影矩陣拆解為一個 3 × 3 的左側矩陣 H 與一個 3 × 1 的平移向量 h。由於 P 描述了從世界座標到影像座標的轉換，我們可以直接透過 C = -H⁻¹h 計算出相機中心在世界座標系中的絕對位置。',
-          '接著，為了從 H 中進一步分離出內參和姿態，標準做法是對 H 進行 RQ 分解，將其拆解為一個上三角矩陣 K 與一個正交矩陣 R。這裡的 K 代表相機內參數，包含焦距與主點座標，而 R 則代表相機的旋轉矩陣。',
-          '然而，這種還原方法在特定幾何條件下會變得非常脆弱。最常見的失敗情況發生在所有空間控制點趨近於共平面或共線時，也就是所謂的退化配置。在這種狀態下，建構 DLT 的設計矩陣 M 會趨於秩虧，導致 SVD 分解無法穩定地鎖定唯一的最小奇異向量，最終解出的投影矩陣 P 會夾雜大量數值雜訊。此外，若 H 本身因投影幾何異常而趨近不可逆，後續的矩陣分解與相機中心推算也將無法進行。',
-        ],
-        formulaTitle: '分解與退化',
-        formula: `
-          <p>若將 $P$ 拆成 $P = [H \\mid h]$，則相機中心可寫成：</p>
-          <p>$$C = -H^{-1} h$$</p>
-          <p>而對 $H^{-1}$ 做 QR 分解，可進一步分離出 $R$ 與 $K$。但若控制點近似共平面，$M$ 會接近 rank deficient。</p>
-        `,
-        statusLines: [
-          ['分解', '由 P 回推出 K、R、t'],
-          ['退化', '控制點共平面會讓 M 降秩'],
-          ['定位', 'DLT 是直接起點，不是統計最優終點'],
-        ],
-      },
-    ],
-  },
-  en: {
-    heroTitle: 'DLT Interactive Lesson',
-    heroLead: 'Start from 3D control points and 2D image correspondences, estimate the projection matrix P, then unpack camera intrinsics and extrinsics.',
-    controlsTitle: 'Interactive Experiments',
-    controlsNote: 'Move through the lesson first, then vary point count, image noise, and planarity to see when DLT stays solvable and when it becomes fragile.',
-    pointsLabel: 'Number of control points',
-    noiseLabel: 'Image measurement noise',
-    planeDistanceLabel: 'Image plane distance',
-    planarLabel: 'Force all control points onto one plane',
-    legendTitle: 'Legend',
-    legendPoints: 'Red: 3D control points',
-    legendProjection: 'Green: image observations',
-    statusTitle: 'Current State',
-    prevLabel: 'Previous',
-    nextLabel: 'Next',
-    steps: [
-      {
-        short: 'Problem',
-        title: 'What problem does DLT actually solve?',
-        body: [
-          'DLT stands for Direct Linear Transform.',
-          'When camera intrinsics are unknown, DLT can estimate the full projection matrix from 3D–2D correspondences; when intrinsics are known, DLT can also be used for camera pose estimation.',
-        ],
-        formulaTitle: 'Core equation',
-        formula: `
-          <p>The starting point is the homogeneous projection relation:</p>
-          <p>$$x = P X$$</p>
-          <p>Here $x \\in \\mathbb{P}^2$, $X \\in \\mathbb{P}^3$, and $P$ is the $3 \\times 4$ projection matrix.</p>
-        `,
-        statusLines: [
-          ['Known', '3D control points and 2D image correspondences'],
-          ['Unknown', 'Projection matrix P and camera parameters'],
-          ['Goal', 'Recover the full mapping from world to image'],
-        ],
-      },
-      {
-        short: 'Projection',
-        title: 'How does a 3D point land on the image plane?',
-        body: [
-          'Every world point travels along a ray through the projection center and lands on the image plane.',
-          'P is the full projection matrix composed of the intrinsic matrix K and the extrinsics [R | t], that is, P = K[R | t]; in this model that typically means five intrinsic and six extrinsic degrees of freedom, 11 in total.',
-        ],
-        formulaTitle: 'Linking geometry to the matrix',
-        formula: `
-          <p>The projection matrix can be factorized as:</p>
-          <p>$$P = K[R \\mid t]$$</p>
-          <p>$K$ stores intrinsics and $R, t$ store pose. DLT estimates the combined $P$ first and then decomposes it.</p>
-        `,
-        statusLines: [
-          ['Camera center', 'All rays pass through one center'],
-          ['Image plane', 'Green observations live on one plane'],
-          ['Unified model', 'P combines geometry and calibration'],
-        ],
-      },
-      {
-        short: 'Minimum Points',
-        title: 'Why do we need at least 6 control points?',
-        body: [
-          'Each correspondence contributes only two independent observation equations, because an image point has only u and v coordinates, while the overall homogeneous scale does not add another independent constraint.',
-          'Estimating 11 degrees of freedom therefore requires at least 6 points — 5 points give only 10 equations, which is not enough.',
-        ],
-        formulaTitle: 'Minimum number of observations',
-        formula: `
-          <p>DLT estimates:</p>
-          <p>$$11 = 5\\text{ intrinsics} + 6\\text{ extrinsics}$$</p>
-          <p>Each control point gives two equations, so the minimum is:</p>
-          <p>$$\\left\\lceil\\frac{11}{2}\\right\\rceil = 6$$</p>
-        `,
-        statusLines: [
-          ['Unknowns', 'Always 11 degrees of freedom'],
-          ['Per point', '2 observation equations'],
-          ['Threshold', '6 points is the first solvable case'],
-        ],
-      },
-      {
-        short: 'Build M',
-        title: 'How is the problem turned into a linear system?',
-        body: [
-          'First, expand the projection matrix P into a 12-dimensional vector p. Although P has 12 entries, projection is scale-invariant, so it has only 11 effective degrees of freedom.',
-          'Each 3D–2D correspondence yields two linear constraint equations. Stacking the constraints from all control points forms the coefficient matrix M, where every two rows represent the linear restriction imposed by one correspondence on the projection vector p. This leads to the homogeneous linear system Mp = 0.',
-        ],
-        formulaTitle: 'Standard linear form',
-        formula: `
-          <p>After vectorizing the projection matrix, all correspondences can be written as:</p>
-          <p>$$M p = 0$$</p>
-          <p>$p$ contains the 12 entries of $P$, and each control point contributes two rows to $M$.</p>
-        `,
-        statusLines: [
-          ['Input', 'Each point has a 3D and a 2D coordinate'],
-          ['Conversion', 'Each correspondence becomes two rows'],
-          ['Result', 'All observations collapse into one homogeneous system'],
-        ],
-      },
-      {
-        short: 'Solve P',
-        title: 'How do we recover the projection matrix P from M?',
-        body: [
-          'First, apply singular value decomposition (SVD) to M to obtain Σ and V^T. Since the diagonal singular values σ are ordered from largest to smallest, the smallest singular value σ_12 appears at the last diagonal position of Σ.',
-          'The solution we need is the right singular vector associated with σ_12. In practical implementations, because the svd routine usually returns the transposed matrix V^T, we directly take the last row of V^T as v_min.',
-          'Finally, reshape this 12 × 1 vector into a 3 × 4 matrix to obtain the projection matrix P.',
-        ],
-        formulaTitle: 'SVD and the null space',
-        formula: `
-          <p>Perform singular value decomposition:</p>
-          <p>$$M = U\\Sigma V^T$$</p>
-          <p>Take the vector $v_{\\min}$ for the smallest singular value and reshape it into:</p>
-          <p>$$P = \\text{reshape}(v_{\\min}, 3, 4)$$</p>
-        `,
-        statusLines: [
-          ['Step 1', 'Build matrix M'],
-          ['Step 2', 'Use SVD to approximate the null space'],
-          ['Step 3', 'Reshape the result into projection matrix P'],
-        ],
-      },
-      {
-        short: 'Decompose',
-        title: 'How do we recover K, R, t, and when does DLT fail?',
-        body: [
-          'Recovering camera parameters from P starts by splitting the 3 × 4 projection matrix into a 3 × 3 left block H and a 3 × 1 translation vector h. Because P maps world coordinates to image coordinates, we can directly compute the camera center in the world frame through C = -H⁻¹h.',
-          'Next, to separate intrinsics from pose, the standard approach is to apply an RQ decomposition to H, factorizing it into an upper-triangular matrix K and an orthogonal matrix R. Here K represents the camera intrinsics, including focal lengths and principal point, while R is the camera rotation matrix.',
-          'However, this recovery becomes fragile under certain geometric conditions. The most common failure occurs when all control points approach a planar or collinear configuration, which is a degenerate case. Then the DLT design matrix M becomes close to rank deficient, so the SVD can no longer stably isolate a unique smallest singular vector, and the recovered projection matrix P becomes contaminated by numerical noise. In addition, if H itself becomes nearly singular because of pathological projection geometry, the later matrix factorization and camera-center recovery also break down.',
-        ],
-        formulaTitle: 'Decomposition and degeneracy',
-        formula: `
-          <p>If we split $P$ into $P = [H \\mid h]$, the camera center becomes:</p>
-          <p>$$C = -H^{-1} h$$</p>
-          <p>Then a QR decomposition of $H^{-1}$ helps separate $R$ and $K$. But if the control points are planar, $M$ approaches rank deficiency.</p>
-        `,
-        statusLines: [
-          ['Decompose', 'Recover K, R, and t from P'],
-          ['Degeneracy', 'Planar points make M lose rank'],
-          ['Positioning', 'DLT is a direct starting point, not a statistically optimal end point'],
-        ],
-      },
-    ],
-  },
+// What each step starts with, which controls it offers, and when its task counts as done.
+const STEPS = [
+  { controls: [], done: (s) => s.touched.has('selected') },
+  { controls: [], done: (s, m) => m.depths[s.selected] === Math.max(...m.depths) },
+  { controls: ['lambda', 'focal'], done: (s) => s.touched.has('lambda') && s.touched.has('focal') },
+  { controls: [], done: (s) => s.touched.has('selected') },
+  { start: { count: 5 }, min: 5, controls: ['blend', 'count'], done: (s) => s.touched.has('blend') && s.count >= 6 },
+  { start: { count: 6, noise: 3 }, controls: ['noise', 'count', 'resample'], done: (s) => s.noise === 0 },
+  { start: { count: 6, noise: 2 }, controls: ['noise', 'count', 'resample'], done: (s) => s.noise >= 4 && s.count === 12 },
+  { start: { count: 8, noise: 1 }, controls: ['flatten', 'noise', 'count', 'resample'], done: (s) => s.flatten === 1 },
+];
+
+const SLIDERS = {
+  count: { min: 6, max: 12, step: 1, format: (v) => `${v}` },
+  noise: { min: 0, max: 8, step: 0.5, format: (v) => `${v} px` },
+  focal: { min: 500, max: 1000, step: 10, format: (v) => `${v} px` },
+  lambda: { min: 0.5, max: 3, step: 0.1, format: (v) => `× ${v.toFixed(1)}` },
+  flatten: { min: 0, max: 1, step: 0.01, format: (v) => `${Math.round(v * 100)}%` },
 };
 
 const state = {
-  language: 'zhTW',
-  stepIndex: 0,
-  pointCount: Number(ui.pointCount.value),
-  noiseLevel: Number(ui.noiseLevel.value),
-  planeDistanceScale: Number(ui.planeDistance.value) / 100,
-  planar: ui.planarToggle.checked,
-  planarBlend: ui.planarToggle.checked ? 1 : 0,
-  projectionTravelBlend: 1,
-  cameraPov: false,
+  language: localStorage.getItem('dlt-language') === 'en' ? 'en' : 'zhTW',
+  step: Math.min(STEPS.length, Math.max(1, Number(location.hash.slice(1)) || 1)) - 1,
+  selected: 0,
+  seed: 111,
+  blend: 0,
+  pov: false,
+  touched: new Set(),
+  finished: new Set(),
+  answers: {},
+  ...DEFAULTS,
 };
+let model;
 
-const renderer = new THREE.WebGLRenderer({ canvas: ui.canvas, antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const measure = (exact, seed) => exact.map(({ u, v }, i) => [
+  u + state.noise * gaussian(seed, 2 * i),
+  v + state.noise * gaussian(seed, 2 * i + 1),
+]);
 
-const scene = new THREE.Scene();
-scene.background = null;
-
-const viewCamera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
-viewCamera.position.set(0.9, 2.35, 9.1);
-const viewTarget = new THREE.Vector3(0.35, 0.35, 0.15);
-viewCamera.lookAt(viewTarget);
-const lessonCamera = new THREE.PerspectiveCamera(38, 1, 0.03, 100);
-
-const controls = new OrbitControls(viewCamera, ui.canvas);
-controls.target.copy(viewTarget);
-controls.enableDamping = true;
-controls.dampingFactor = 0.06;
-controls.enablePan = false;
-controls.minDistance = 5.8;
-controls.maxDistance = 13;
-controls.minPolarAngle = 0.75;
-controls.maxPolarAngle = 1.58;
-controls.minAzimuthAngle = -1.15;
-controls.maxAzimuthAngle = 0.95;
-controls.zoomSpeed = 0.9;
-controls.rotateSpeed = 0.75;
-
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
-let pointerDown = null;
-let hoverTarget = null;
-
-const ambientLight = new THREE.AmbientLight(0x8fbcbb, 0.6);
-scene.add(ambientLight);
-
-const keyLight = new THREE.DirectionalLight(0xeceff4, 1.5);
-keyLight.position.set(6, 10, 8);
-scene.add(keyLight);
-
-const fillLight = new THREE.PointLight(0x81a1c1, 1.2, 40);
-fillLight.position.set(-6, -2, 3);
-scene.add(fillLight);
-
-const world = new THREE.Group();
-world.position.set(-0.6, -0.15, 0);
-scene.add(world);
-
-const axesHelper = new THREE.AxesHelper(2.6);
-world.add(axesHelper);
-
-const gridHelper = new THREE.GridHelper(8, 8, 0x4c566a, 0x3b4252);
-gridHelper.position.y = -1.5;
-world.add(gridHelper);
-
-const worldLabelRing = new THREE.Mesh(
-  new THREE.TorusGeometry(1.6, 0.03, 12, 80),
-  new THREE.MeshBasicMaterial({ color: 0x5e81ac, transparent: true, opacity: 0.35 })
-);
-worldLabelRing.rotation.x = Math.PI / 2;
-worldLabelRing.position.set(-0.2, -1.48, 0);
-world.add(worldLabelRing);
-
-const controlPointsGroup = new THREE.Group();
-const projectionPointsGroup = new THREE.Group();
-const raysGroup = new THREE.Group();
-world.add(controlPointsGroup);
-world.add(projectionPointsGroup);
-world.add(raysGroup);
-
-const CONTROL_POINT_RADIUS = 0.11;
-const PROJECTION_POINT_RADIUS = 0.08;
-const controlPointGeometry = new THREE.SphereGeometry(CONTROL_POINT_RADIUS, 18, 18);
-const controlPointMaterial = new THREE.MeshStandardMaterial({ color: 0xbf616a, emissive: 0x401417, roughness: 0.3, metalness: 0.1 });
-const projectionPointGeometry = new THREE.SphereGeometry(PROJECTION_POINT_RADIUS, 16, 16);
-const projectionPointMaterial = new THREE.MeshStandardMaterial({ color: 0xa3be8c, emissive: 0x22361c, roughness: 0.3, metalness: 0.05 });
-
-const cameraSystem = {
-  rigPosition: new THREE.Vector3(2.55, 0.55, 0.9),
-  planeCenter: new THREE.Vector3(),
-};
-const initialPlaneTarget = new THREE.Vector3(-1.88, 0.55, 0.58);
-const basePlaneDirection = initialPlaneTarget.clone().sub(cameraSystem.rigPosition).normalize();
-const basePlaneDistance = 1.8;
-const planeMetrics = {
-  width: 1.8,
-  height: 1.2,
-  halfWidth: 0.9,
-  halfHeight: 0.6,
-  distance: basePlaneDistance,
-};
-
-const imagePlane = new THREE.Mesh(
-  new THREE.PlaneGeometry(planeMetrics.width, planeMetrics.height),
-  new THREE.MeshBasicMaterial({
-    color: 0xebcb8b,
-    transparent: true,
-    opacity: 0.13,
-    side: THREE.DoubleSide,
-  })
-);
-
-const imagePlaneFrame = new THREE.LineSegments(
-  new THREE.EdgesGeometry(new THREE.PlaneGeometry(planeMetrics.width, planeMetrics.height)),
-  new THREE.LineBasicMaterial({ color: 0xebcb8b, transparent: true, opacity: 0.85 })
-);
-
-const cameraBody = new THREE.Mesh(
-  new THREE.BoxGeometry(0.44, 0.27, 0.27),
-  new THREE.MeshStandardMaterial({ color: 0xd8dee9, roughness: 0.48, metalness: 0.22 })
-);
-cameraBody.position.x = 0.3;
-
-const lens = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.085, 0.085, 0.18, 24),
-  new THREE.MeshStandardMaterial({ color: 0xebcb8b, roughness: 0.35, metalness: 0.55 })
-);
-lens.rotation.z = Math.PI / 2;
-lens.position.x = -0.01;
-
-const opticalCenter = new THREE.Object3D();
-
-const cameraRig = new THREE.Group();
-cameraRig.add(opticalCenter);
-cameraRig.add(cameraBody);
-cameraRig.add(lens);
-cameraRig.position.copy(cameraSystem.rigPosition);
-world.add(cameraRig);
-cameraBody.userData.isCameraToggle = true;
-lens.userData.isCameraToggle = true;
-cameraBody.userData.hoverKind = 'camera';
-lens.userData.hoverKind = 'camera';
-
-const frustumMaterial = new THREE.LineBasicMaterial({ color: 0xebcb8b, transparent: true, opacity: 0.72 });
-const frustumSegments = new THREE.LineSegments(new THREE.BufferGeometry(), frustumMaterial);
-world.add(frustumSegments);
-
-imagePlane.position.copy(cameraSystem.planeCenter);
-imagePlaneFrame.position.copy(imagePlane.position);
-imagePlaneFrame.rotation.copy(imagePlane.rotation);
-world.add(imagePlane);
-world.add(imagePlaneFrame);
-
-const planeAxesGroup = new THREE.Group();
-const planeOriginMarker = new THREE.Mesh(
-  new THREE.SphereGeometry(0.05, 18, 18),
-  new THREE.MeshBasicMaterial({ color: 0xebcb8b })
-);
-const planeAxes = new THREE.LineSegments(
-  new THREE.BufferGeometry(),
-  new THREE.LineBasicMaterial({ color: 0xebcb8b, transparent: true, opacity: 0.85 })
-);
-planeAxesGroup.add(planeOriginMarker);
-planeAxesGroup.add(planeAxes);
-imagePlane.add(planeAxesGroup);
-
-const pointPairs = [];
-const projectedUv = [];
-const cameraHoverMaterials = [
-  { mesh: cameraBody, emissive: 0x8fbcbb, intensity: 0.55 },
-  { mesh: lens, emissive: 0x88c0d0, intensity: 0.8 },
-];
-
-function pseudoNoise(seed) {
-  const value = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
-  return value - Math.floor(value);
+// One noisy photo can be lucky or unlucky; the median over many shows the actual trend.
+const TRIALS = 60;
+function typicalCentreError(world, exact, camera) {
+  const errors = Array.from({ length: TRIALS }, (_, k) => {
+    const found = decompose(solveDLT(world, measure(exact, 1000 + k)).P);
+    return found ? norm(sub(found.C, camera.C)) : Infinity;
+  }).sort((a, b) => a - b);
+  return errors[TRIALS / 2];
 }
 
-function makeTextSprite(text) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 160;
-  canvas.height = 64;
-  const context = canvas.getContext('2d');
-  context.clearRect(0, 0, canvas.width, canvas.height);
-  context.font = '600 20px Inter, Noto Sans TC, sans-serif';
-  context.fillStyle = '#EBCB8B';
-  context.textAlign = 'center';
-  context.textBaseline = 'middle';
-  context.fillText(text, canvas.width / 2, canvas.height / 2);
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.needsUpdate = true;
-  const sprite = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false })
-  );
-  sprite.scale.set(0.38, 0.15, 1);
-  return sprite;
-}
-
-const planeAxisLabels = {
-  origin: makeTextSprite('(u,v)=(0,0)'),
-  posU: makeTextSprite('+u'),
-  negU: makeTextSprite('-u'),
-  posV: makeTextSprite('+v'),
-  negV: makeTextSprite('-v'),
-};
-Object.values(planeAxisLabels).forEach((sprite) => {
-  planeAxesGroup.add(sprite);
-});
-
-function formatVector(vector) {
-  return `x: ${vector.x.toFixed(2)}\ny: ${vector.y.toFixed(2)}\nz: ${vector.z.toFixed(2)}`;
-}
-
-function formatImagePoint(uv) {
-  return `u: ${uv.u.toFixed(3)}\nv: ${uv.v.toFixed(3)}`;
-}
-
-function setHoverCard(title, body) {
-  ui.hoverTitle.textContent = title;
-  ui.hoverBody.textContent = body;
-  ui.hoverCard.classList.add('visible');
-}
-
-function clearHoverCard() {
-  ui.hoverCard.classList.remove('visible');
-}
-
-function setCameraHighlight(isActive) {
-  cameraHoverMaterials.forEach(({ mesh, emissive, intensity }) => {
-    mesh.material.emissive.setHex(isActive ? emissive : 0x000000);
-    mesh.material.emissiveIntensity = isActive ? intensity : 1;
+function computeModel() {
+  const t = course[state.language];
+  const camera = makeCamera(CAMERA_CENTER, CAMERA_TARGET, state.focal);
+  const world = CONTROL_POINTS.slice(0, state.count).map((point) => flatten(point, state.flatten));
+  const exact = world.map((point) => project(camera.P, point));
+  const pixels = measure(exact, state.seed);
+  const solution = solveDLT(world, pixels, state.blend);
+  const squared = CONTROL_POINTS.map((point) => {
+    const a = project(camera.P, point);
+    const b = project(solution.P, point);
+    return (a.u - b.u) ** 2 + (a.v - b.v) ** 2;
   });
-}
-
-function clearHoverTarget() {
-  hoverTarget = null;
-  setCameraHighlight(false);
-  clearHoverCard();
-  ui.canvas.style.cursor = state.cameraPov ? 'default' : 'grab';
-}
-
-function hoverInfoForObject(object) {
-  if (!object) {
-    return null;
-  }
-  if (object.userData.hoverKind === 'camera') {
-    return { kind: 'camera', title: 'Camera', body: 'Camera POV' };
-  }
-
-  const position = world.localToWorld(object.position.clone());
-  if (object.userData.hoverKind === 'control') {
-    return {
-      kind: 'control',
-      title: `Control Point ${object.userData.pointIndex + 1}`,
-      body: formatVector(position),
-    };
-  }
-  if (object.userData.hoverKind === 'projection') {
-    const uv = projectedUv[object.userData.pointIndex];
-    return {
-      kind: 'projection',
-      title: `Image Point ${object.userData.pointIndex + 1}`,
-      body: uv ? formatImagePoint(uv) : 'u: -\nv: -',
-    };
-  }
-  return null;
-}
-
-function baseWorldPointAt(index, total) {
-  const ring = Math.floor(index / 4);
-  const local = index % 4;
-  const radius = 1 + ring * 0.42;
-  const angle = (local / 4) * Math.PI * 2 + ring * 0.35;
-  const height = -0.35 + local * 0.28 - ring * 0.08;
-  return new THREE.Vector3(
-    -1.85 + Math.cos(angle) * radius,
-    height,
-    Math.sin(angle * 1.08) * (0.95 + ring * 0.25)
-  );
-}
-
-function projectWorldPointToPlane(point) {
-  const pointWorld = world.localToWorld(point.clone());
-  const centerWorld = opticalCenter.getWorldPosition(new THREE.Vector3());
-  const planeWorld = imagePlane.getWorldPosition(new THREE.Vector3());
-  const planeNormal = planeWorld.clone().sub(centerWorld).normalize();
-  const rayDirection = pointWorld.clone().sub(centerWorld);
-  const denominator = planeNormal.dot(rayDirection);
-
-  if (Math.abs(denominator) < 1e-6) {
-    return point.clone();
-  }
-
-  const t = planeNormal.dot(planeWorld.clone().sub(centerWorld)) / denominator;
-  const planePointWorld = centerWorld.clone().add(rayDirection.multiplyScalar(t));
-  return world.worldToLocal(planePointWorld);
-}
-
-function worldPointAt(index, total, planar) {
-  const point = baseWorldPointAt(index, total);
-  if (!planar && state.planarBlend <= 0) {
-    return point;
-  }
-  const projectedPoint = projectWorldPointToPlane(point);
-  return point.lerp(projectedPoint, state.planarBlend);
-}
-
-function ensurePairs(count) {
-  while (pointPairs.length < count) {
-    const control = new THREE.Mesh(controlPointGeometry, controlPointMaterial.clone());
-    const projection = new THREE.Mesh(projectionPointGeometry, projectionPointMaterial.clone());
-    control.userData.hoverKind = 'control';
-    control.userData.pointIndex = pointPairs.length;
-    projection.userData.hoverKind = 'projection';
-    projection.userData.pointIndex = pointPairs.length;
-    controlPointsGroup.add(control);
-    projectionPointsGroup.add(projection);
-
-    const ray = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, 0.1)]),
-      new THREE.LineBasicMaterial({ color: 0x88c0d0, transparent: true, opacity: 0.65 })
-    );
-    raysGroup.add(ray);
-    pointPairs.push({ control, projection, ray });
-  }
-}
-
-function setLinePoints(line, a, b) {
-  line.geometry.dispose();
-  line.geometry = new THREE.BufferGeometry().setFromPoints([a, b]);
-}
-
-function refreshPlaneCenter(bobOffset = 0) {
-  cameraSystem.planeCenter.copy(cameraSystem.rigPosition)
-    .addScaledVector(basePlaneDirection, basePlaneDistance * state.planeDistanceScale);
-  cameraSystem.planeCenter.y += bobOffset;
-}
-
-function updateImagePlaneGeometry() {
-  const centerWorld = cameraSystem.planeCenter;
-  planeMetrics.distance = centerWorld.distanceTo(cameraSystem.rigPosition);
-  planeMetrics.height = 2 * Math.tan(THREE.MathUtils.degToRad(lessonCamera.fov / 2)) * planeMetrics.distance;
-  planeMetrics.width = planeMetrics.height * lessonCamera.aspect;
-  planeMetrics.halfWidth = planeMetrics.width / 2;
-  planeMetrics.halfHeight = planeMetrics.height / 2;
-
-  imagePlane.geometry.dispose();
-  imagePlane.geometry = new THREE.PlaneGeometry(planeMetrics.width, planeMetrics.height);
-  imagePlaneFrame.geometry.dispose();
-  imagePlaneFrame.geometry = new THREE.EdgesGeometry(new THREE.PlaneGeometry(planeMetrics.width, planeMetrics.height));
-  updatePlaneAxes();
-}
-
-refreshPlaneCenter();
-updateImagePlaneGeometry();
-
-function syncCameraSystem() {
-  cameraRig.position.copy(cameraSystem.rigPosition);
-  const opticalAxis = imagePlane.position.clone().sub(cameraRig.position).normalize();
-  const forwardAxis = new THREE.Vector3(-1, 0, 0);
-  const planeNormalAxis = new THREE.Vector3(0, 0, 1);
-  cameraRig.quaternion.setFromUnitVectors(forwardAxis, opticalAxis);
-  imagePlane.quaternion.setFromUnitVectors(planeNormalAxis, opticalAxis);
-}
-
-function updateLessonCamera() {
-  const centerWorld = opticalCenter.getWorldPosition(new THREE.Vector3());
-  const lookTarget = imagePlane.getWorldPosition(new THREE.Vector3());
-  lessonCamera.position.copy(centerWorld);
-  lessonCamera.up.set(0, 1, 0);
-  lessonCamera.lookAt(lookTarget);
-}
-
-function activeCamera() {
-  return state.cameraPov ? lessonCamera : viewCamera;
-}
-
-function setPointerFromEvent(event) {
-  const rect = ui.canvas.getBoundingClientRect();
-  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-}
-
-function updateHoverTarget(event) {
-  setPointerFromEvent(event);
-  const hoverables = [
-    ...controlPointsGroup.children.filter((mesh) => mesh.visible),
-    ...projectionPointsGroup.children.filter((mesh) => mesh.visible),
-  ];
-  if (!state.cameraPov) {
-    hoverables.push(cameraBody, lens);
-  }
-  raycaster.setFromCamera(pointer, activeCamera());
-  const hit = raycaster.intersectObjects(hoverables, false)[0];
-  const next = hoverInfoForObject(hit?.object ?? null);
-
-  if (!next) {
-    clearHoverTarget();
-    return;
-  }
-
-  hoverTarget = next;
-  setCameraHighlight(next.kind === 'camera');
-  setHoverCard(next.title, next.body);
-  ui.canvas.style.cursor = next.kind === 'camera' ? 'pointer' : 'crosshair';
-}
-
-function toggleCameraPov() {
-  state.cameraPov = !state.cameraPov;
-  controls.enabled = !state.cameraPov;
-  updateLessonCamera();
-  updateVisualState();
-}
-
-function tryToggleCameraPov(event) {
-  if (state.cameraPov) {
-    toggleCameraPov();
-    return;
-  }
-  setPointerFromEvent(event);
-  raycaster.setFromCamera(pointer, activeCamera());
-  const hit = raycaster.intersectObjects([cameraBody, lens], false)[0];
-  if (hit) {
-    toggleCameraPov();
-  }
-}
-
-function updateFrustum() {
-  const corners = [
-    new THREE.Vector3( planeMetrics.halfWidth,  planeMetrics.halfHeight, 0),
-    new THREE.Vector3( planeMetrics.halfWidth, -planeMetrics.halfHeight, 0),
-    new THREE.Vector3(-planeMetrics.halfWidth, -planeMetrics.halfHeight, 0),
-    new THREE.Vector3(-planeMetrics.halfWidth,  planeMetrics.halfHeight, 0),
-  ];
-  const planeLocal = corners.map((corner) => {
-    const worldPoint = corner.clone().applyMatrix4(imagePlane.matrixWorld);
-    return world.worldToLocal(worldPoint);
-  });
-  const cameraCenter = world.worldToLocal(opticalCenter.getWorldPosition(new THREE.Vector3()));
-  const positions = [];
-  for (let i = 0; i < planeLocal.length; i += 1) {
-    const current = planeLocal[i];
-    const next = planeLocal[(i + 1) % planeLocal.length];
-    positions.push(current.x, current.y, current.z, next.x, next.y, next.z);
-    positions.push(cameraCenter.x, cameraCenter.y, cameraCenter.z, current.x, current.y, current.z);
-  }
-  frustumSegments.geometry.dispose();
-  frustumSegments.geometry = new THREE.BufferGeometry();
-  frustumSegments.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-}
-
-function updatePlaneAxes() {
-  const uExtent = planeMetrics.halfWidth * 0.76;
-  const vExtent = planeMetrics.halfHeight * 0.72;
-  const zOffset = 0.03;
-  const positions = [
-    -uExtent, 0, zOffset, uExtent, 0, zOffset,
-    0, -vExtent, zOffset, 0, vExtent, zOffset,
-  ];
-  planeAxes.geometry.dispose();
-  planeAxes.geometry = new THREE.BufferGeometry();
-  planeAxes.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-
-  planeOriginMarker.position.set(0, 0, zOffset);
-  planeAxisLabels.origin.position.set(0.42, 0.12, zOffset);
-  planeAxisLabels.posU.position.set(-uExtent - 0.1, 0, zOffset);
-  planeAxisLabels.negU.position.set(uExtent + 0.1, 0, zOffset);
-  planeAxisLabels.posV.position.set(0, vExtent + 0.08, zOffset);
-  planeAxisLabels.negV.position.set(0, -vExtent - 0.08, zOffset);
-}
-
-function cameraLocalToImageUv(pointLocal, index) {
-  const depth = Math.max(0.28, -pointLocal.x);
-  const rawU = THREE.MathUtils.clamp(
-    -(pointLocal.z * planeMetrics.distance) / (depth * planeMetrics.halfWidth),
-    -0.98,
-    0.98
-  );
-  const rawV = THREE.MathUtils.clamp(
-    (pointLocal.y * planeMetrics.distance) / (depth * planeMetrics.halfHeight),
-    -0.98,
-    0.98
-  );
-
-  const noiseAmount = state.noiseLevel / 180;
-  const noiseU = (pseudoNoise(index + 1) - 0.5) * noiseAmount * 2.6;
-  const noiseV = (pseudoNoise(index + 15) - 0.5) * noiseAmount * 2.2;
-  const u = THREE.MathUtils.clamp(rawU + noiseU, -0.98, 0.98);
-  const v = THREE.MathUtils.clamp(rawV + noiseV, -0.98, 0.98);
-  return { u, v, depth };
-}
-
-function imageUvToPlaneWorld(u, v) {
-  const planeX = -planeMetrics.halfWidth * u;
-  const planeY = planeMetrics.halfHeight * v;
-  return new THREE.Vector3(planeX, planeY, 0.01).applyMatrix4(imagePlane.matrixWorld);
-}
-
-function projectToImagePlane(point, index) {
-  const pointWorld = world.localToWorld(point.clone());
-  const centerWorld = opticalCenter.getWorldPosition(new THREE.Vector3());
-  const pointLocal = cameraRig.worldToLocal(pointWorld.clone());
-  const { u, v, depth } = cameraLocalToImageUv(pointLocal, index);
-  projectedUv[index] = { u, v };
-  const planePointWorld = imageUvToPlaneWorld(u, v);
-  const planePoint = world.worldToLocal(planePointWorld);
-  const center = world.worldToLocal(centerWorld.clone());
-  return { planePoint, center, depth };
-}
-
-function updatePointCloud() {
-  world.updateMatrixWorld(true);
-  ensurePairs(state.pointCount);
-  for (let i = 0; i < pointPairs.length; i += 1) {
-    const visible = i < state.pointCount;
-    pointPairs[i].control.visible = visible;
-    pointPairs[i].projection.visible = visible;
-    pointPairs[i].ray.visible = visible;
-    if (!visible) {
-      continue;
-    }
-
-    const basePoint = baseWorldPointAt(i, state.pointCount);
-    const point = worldPointAt(i, state.pointCount, state.planar);
-    pointPairs[i].control.position.copy(point);
-    const isHighlightedControl = state.stepIndex === 3;
-    pointPairs[i].control.material.color.setHex(0xbf616a);
-    pointPairs[i].control.material.emissive.setHex(isHighlightedControl ? 0x7a262b : 0x401417);
-    pointPairs[i].control.userData.baseScale = isHighlightedControl ? 1.18 : 1;
-    pointPairs[i].control.scale.setScalar(pointPairs[i].control.userData.baseScale);
-
-    const { planePoint, center, depth } = projectToImagePlane(basePoint, i);
-    const displayedProjectionPoint = point.clone().lerp(planePoint, state.projectionTravelBlend);
-    pointPairs[i].projection.position.copy(displayedProjectionPoint);
-    pointPairs[i].projection.material.color.setHex(0xa3be8c);
-    const projectionScale = THREE.MathUtils.clamp(
-      (CONTROL_POINT_RADIUS * planeMetrics.distance) / (PROJECTION_POINT_RADIUS * depth),
-      0.45,
-      2.4
-    );
-    pointPairs[i].projection.userData.baseScale = projectionScale;
-    pointPairs[i].projection.scale.setScalar(projectionScale);
-    setLinePoints(pointPairs[i].ray, center, displayedProjectionPoint);
-  }
-}
-
-function stageFlags() {
-  const step = state.stepIndex;
+  const show = { rays: state.step >= 1, guides: state.step >= 1 && state.step <= 3, estimate: state.step >= 6 };
   return {
-    showRays: step >= 4,
-    showProjectionPoints: step >= 1,
-    showMetrics: step >= 2,
-    showPlaneAxes: step === 2,
-    emphasizeSolve: step >= 4,
-    emphasizeWarnings: step >= 5,
+    camera,
+    world,
+    pixels,
+    solution,
+    show,
+    depths: exact.map(({ w }) => w),
+    selected: state.selected,
+    lambda: state.lambda,
+    flat: state.flatten,
+    estimate: solution.unique ? decompose(solution.P) : null,
+    typicalError: state.step >= 6 && solution.unique ? typicalCentreError(world, exact, camera) : null,
+    houseError: Math.sqrt(squared.reduce((sum, value) => sum + value, 0) / squared.length),
+    // With 5 points one candidate is worth drawing; with coplanar points there is nothing sensible to draw.
+    drawEstimate: state.step >= 4 && solution.nullity <= 2,
+    text: t.labels,
   };
 }
 
-function renderMatrixCard() {
-  const rows = state.pointCount * 2;
-  const cols = 12;
-  if (state.stepIndex === 4) {
-    ui.matrixDimensions.innerHTML = `M<sup>${rows}&times;${cols}</sup> = U&Sigma;V<sup>T</sup>`;
+// Null-space angles whose camera sees a wrong but still recognisable house.
+function plausibleBlends() {
+  const steps = 360;
+  const angles = Array.from({ length: steps }, (_, i) => (i * Math.PI) / steps);
+  const plausible = angles.map((angle) => {
+    const { P } = solveDLT(model.world, model.pixels, angle);
+    const all = CONTROL_POINTS.map((point) => project(P, point));
+    const truth = CONTROL_POINTS.map((point) => project(model.camera.P, point));
+    return all.every(({ u, v, w }, i) => w * all[0].w > 0 && Math.hypot(u - truth[i].u, v - truth[i].v) < 110);
+  });
+  // The angles wrap around at 180 degrees: start from a gap so the result is one continuous run.
+  const gap = Math.max(0, plausible.indexOf(false));
+  return angles.map((_, i) => (gap + i) % steps).filter((i) => plausible[i]).map((i) => angles[i]);
+}
+
+const typeset = (root) => window.renderMathInElement?.(root, {
+  delimiters: [{ left: '$$', right: '$$', display: true }, { left: '$', right: '$', display: false }],
+  trust: true,
+  strict: false,
+  macros: {
+    '\\W': '\\htmlClass{c-world}{#1}', '\\I': '\\htmlClass{c-image}{#1}', '\\U': '\\htmlClass{c-unknown}{#1}', '\\E': '\\htmlClass{c-estimate}{#1}',
+  },
+});
+
+// ── Rendering ───────────────────────────────────────
+const scene = createScene($('canvas'), $('scene-labels'), select);
+
+function renderVisuals() {
+  model = computeModel();
+  scene.update(model);
+  $('photo').innerHTML = photo(model);
+}
+
+function renderNumbers() {
+  const t = course[state.language];
+  $('photo-legend').innerHTML = photoLegend(model, t);
+  $('numbers').innerHTML = numbers(state.step, model, t);
+}
+
+function renderTask() {
+  const t = course[state.language];
+  const step = t.steps[state.step];
+  if (STEPS[state.step].done(state, model)) {
+    state.finished.add(state.step);
+  }
+  const finished = state.finished.has(state.step);
+  $('task').classList.toggle('finished', finished);
+  $('task-text').textContent = step.task;
+  $('task-done').hidden = !finished;
+  $('task-done').innerHTML = finished ? `<b>✓ ${t.tryDone}</b>${step.done}` : '';
+  document.querySelectorAll('#steps button').forEach((button, i) => button.classList.toggle('finished', state.finished.has(i)));
+}
+
+function renderControls() {
+  const t = course[state.language];
+  const { controls, min } = STEPS[state.step];
+  $('controls').innerHTML = controls.map((name) => {
+    const slider = SLIDERS[name];
+    if (!slider) {
+      return `<button type="button" class="button" data-action="${name}">${t.controls[name]}</button>`;
+    }
+    return `<label class="slider"><span>${t.controls[name]}</span><output>${slider.format(state[name])}</output>
+      <input type="range" data-control="${name}" min="${name === 'count' && min ? min : slider.min}" max="${slider.max}" step="${slider.step}" value="${state[name]}" /></label>`;
+  }).join('');
+  syncBlendButton();
+}
+
+function syncBlendButton() {
+  const button = document.querySelector('[data-action="blend"]');
+  if (button) {
+    button.disabled = model.solution.unique;
+  }
+}
+
+function renderQuiz() {
+  const { quiz } = course[state.language].steps[state.step];
+  const chosen = state.answers[state.step];
+  $('quiz-question').textContent = quiz.q;
+  $('quiz-options').innerHTML = quiz.options.map(([text], i) => {
+    const status = i !== chosen ? '' : i === quiz.answer ? 'right' : 'wrong';
+    return `<button type="button" class="option ${status}" data-option="${i}" aria-pressed="${i === chosen}">${text}</button>`;
+  }).join('');
+  $('quiz-feedback').textContent = chosen === undefined ? '' : `${chosen === quiz.answer ? '✓' : '✕'} ${quiz.options[chosen][1]}`;
+}
+
+function renderLesson() {
+  const t = course[state.language];
+  const step = t.steps[state.step];
+  document.documentElement.lang = state.language === 'en' ? 'en' : 'zh-Hant';
+  document.title = t.title;
+  $('title').textContent = t.title;
+  $('subtitle').textContent = t.subtitle;
+  $('language').textContent = t.switchLanguage;
+  $('steps').innerHTML = t.steps.map((item, i) => `<li><button type="button" data-step="${i}" ${i === state.step ? 'aria-current="step"' : ''}><i>${i + 1}</i><span>${item.short}</span></button></li>`).join('');
+  $('step-count').textContent = t.stepOf(state.step + 1, t.steps.length);
+  $('lesson-title').textContent = step.title;
+  $('key-label').textContent = t.keyLabel;
+  $('key').textContent = step.key;
+  $('lesson-body').innerHTML = step.body;
+  typeset($('lesson-body'));
+  $('try-label').textContent = t.tryLabel;
+  $('quiz-label').textContent = t.quizLabel;
+  $('scene-title').textContent = t.sceneTitle;
+  $('scene-hint').textContent = t.sceneHint;
+  $('photo-title').textContent = t.photoTitle;
+  $('pov').textContent = state.pov ? t.povOff : t.povOn;
+  $('prev').textContent = t.prev;
+  $('next').textContent = t.next;
+  $('prev').disabled = state.step === 0;
+  $('next').disabled = state.step === t.steps.length - 1;
+}
+
+function renderAll() {
+  renderVisuals();
+  renderNumbers();
+  renderLesson();
+  renderControls();
+  renderTask();
+  renderQuiz();
+}
+
+function refresh() {
+  renderVisuals();
+  renderNumbers();
+  renderTask();
+  syncBlendButton();
+}
+
+// ── Actions ─────────────────────────────────────────
+let animation = 0;
+function animate(duration, onFrame, onEnd) {
+  cancelAnimationFrame(animation);
+  const start = performance.now();
+  const tick = (now) => {
+    const progress = reducedMotion ? 1 : Math.min(1, Math.max(0, now - start) / duration);
+    onFrame(progress * progress * (3 - 2 * progress));
+    if (progress < 1) {
+      animation = requestAnimationFrame(tick);
+    } else {
+      onEnd?.();
+    }
+  };
+  animation = requestAnimationFrame(tick);
+}
+
+function select(point) {
+  if (point === state.selected) {
     return;
   }
-  ui.matrixDimensions.innerHTML = `M<sup>${rows}&times;${cols}</sup>`;
+  state.selected = point;
+  state.touched.add('selected');
+  refresh();
 }
 
-function renderProjectionCard() {
-  if (state.stepIndex === 4) {
-    ui.projectionDimensions.innerHTML = `P = K[R&#8741;t] = reshape(v<sub>min</sub>, 3, 4)<sup>3&times;4</sup>`;
+function goTo(step) {
+  if (step < 0 || step >= STEPS.length) {
     return;
   }
-  ui.projectionDimensions.innerHTML = `P = K[R&#8741;t]<sup>3&times;4</sup>`;
+  cancelAnimationFrame(animation);
+  scene.setTravel(1);
+  Object.assign(state, DEFAULTS, STEPS[step].start, { step, blend: 0, selected: 0, touched: new Set() });
+  history.replaceState(null, '', `#${step + 1}`);
+  renderVisuals();
+  resetBlend();
+  renderAll();
+  $('lesson').scrollTop = 0;
+  window.scrollTo(0, 0);
+  if (step === 1) {
+    animate(1600, (value) => scene.setTravel(value));
+  }
 }
 
-function updateMatrixCardPosition() {
-  if (![3, 4].includes(state.stepIndex) || controlPointsGroup.children.length === 0) {
+const BLEND_STOPS = [0.12, 0.92, 0.3, 0.75];
+let blends = [];
+let blendTurn = 0;
+function resetBlend() {
+  blends = model.solution.nullity === 2 ? plausibleBlends() : [];
+  state.blend = blends[Math.floor(blends.length * BLEND_STOPS[0])] ?? 0;
+  blendTurn = 0;
+}
+
+function nextBlend() {
+  if (!blends.length) {
     return;
   }
-  const visibleControls = controlPointsGroup.children.filter((mesh) => mesh.visible);
-  if (visibleControls.length === 0) {
+  blendTurn += 1;
+  const from = Math.max(0, blends.indexOf(state.blend));
+  const to = Math.floor(blends.length * BLEND_STOPS[blendTurn % BLEND_STOPS.length]);
+  state.touched.add('blend');
+  // Walk only through plausible cameras, so the house bends instead of jumping.
+  animate(900, (value) => {
+    state.blend = blends[Math.min(blends.length - 1, Math.round(from + (to - from) * value))];
+    renderVisuals();
+  }, refresh);
+}
+
+$('steps').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-step]');
+  if (button) {
+    goTo(Number(button.dataset.step));
+  }
+});
+$('prev').addEventListener('click', () => goTo(state.step - 1));
+$('next').addEventListener('click', () => goTo(state.step + 1));
+window.addEventListener('keydown', (event) => {
+  if (event.target.closest('input') || event.altKey || event.ctrlKey || event.metaKey) {
     return;
   }
+  if (event.key === 'ArrowRight') {
+    goTo(state.step + 1);
+  } else if (event.key === 'ArrowLeft') {
+    goTo(state.step - 1);
+  }
+});
+window.addEventListener('hashchange', () => goTo((Number(location.hash.slice(1)) || 1) - 1));
 
-  const centroidWorld = new THREE.Vector3();
-  visibleControls.forEach((mesh) => {
-    centroidWorld.add(world.localToWorld(mesh.position.clone()));
-  });
-  centroidWorld.divideScalar(visibleControls.length);
-  centroidWorld.x -= 0.45;
-  centroidWorld.y += 1.08;
+$('language').addEventListener('click', () => {
+  state.language = state.language === 'en' ? 'zhTW' : 'en';
+  localStorage.setItem('dlt-language', state.language);
+  renderAll();
+});
 
-  const projected = centroidWorld.project(activeCamera());
-  const rect = ui.canvas.getBoundingClientRect();
-  const x = ((projected.x + 1) / 2) * rect.width;
-  const y = ((-projected.y + 1) / 2) * rect.height;
+$('pov').addEventListener('click', () => {
+  state.pov = !state.pov;
+  scene.setPov(state.pov);
+  $('pov').textContent = course[state.language][state.pov ? 'povOff' : 'povOn'];
+  $('scene-hint').hidden = state.pov;
+});
 
-  ui.matrixCard.style.left = `${THREE.MathUtils.clamp(x, 80, rect.width - 80)}px`;
-  ui.matrixCard.style.top = `${THREE.MathUtils.clamp(y, 50, rect.height - 50)}px`;
-}
-
-function updateProjectionCardPosition() {
-  if (state.stepIndex < 1) {
+$('controls').addEventListener('input', (event) => {
+  const name = event.target.dataset.control;
+  if (!name) {
     return;
   }
-  const anchorWorld = imagePlane.getWorldPosition(new THREE.Vector3());
-  anchorWorld.y += planeMetrics.halfHeight * 2.12;
-  const projected = anchorWorld.project(activeCamera());
-  const rect = ui.canvas.getBoundingClientRect();
-  const x = ((projected.x + 1) / 2) * rect.width;
-  const y = ((-projected.y + 1) / 2) * rect.height;
-  ui.projectionCard.style.left = `${THREE.MathUtils.clamp(x, 140, rect.width - 140)}px`;
-  ui.projectionCard.style.top = `${THREE.MathUtils.clamp(y, 50, rect.height - 80)}px`;
-}
+  cancelAnimationFrame(animation);
+  state[name] = Number(event.target.value);
+  state.touched.add(name);
+  state.selected = Math.min(state.selected, state.count - 1);
+  event.target.parentElement.querySelector('output').textContent = SLIDERS[name].format(state[name]);
+  if (name === 'count') {
+    state.blend = 0;
+    renderVisuals();
+    resetBlend();
+  }
+  refresh();
+});
 
-function renderMath(root) {
-  if (!window.renderMathInElement) {
+$('controls').addEventListener('click', (event) => {
+  const action = event.target.closest('[data-action]')?.dataset.action;
+  if (action === 'blend') {
+    nextBlend();
+  } else if (action === 'resample') {
+    state.seed += 1;
+    refresh();
+  }
+});
+
+$('quiz-options').addEventListener('click', (event) => {
+  const option = event.target.closest('[data-option]');
+  if (option) {
+    state.answers[state.step] = Number(option.dataset.option);
+    renderQuiz();
+  }
+});
+
+[$('photo'), $('numbers')].forEach((root) => {
+  const pickFrom = (event) => {
+    const target = event.target.closest('[data-point]');
+    if (target) {
+      select(Number(target.dataset.point));
+    }
+  };
+  root.addEventListener('click', pickFrom);
+  root.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      pickFrom(event);
+    }
+  });
+});
+
+// One tooltip serves glossary terms, matrix cells and bars.
+const tip = $('tip');
+function showTip(event) {
+  const target = event.target.closest?.('[data-term], [data-tip]');
+  if (!target) {
+    tip.hidden = true;
     return;
   }
-  window.renderMathInElement(root, {
-    delimiters: [
-      { left: '$$', right: '$$', display: true },
-      { left: '$', right: '$', display: false },
-    ],
-  });
+  tip.textContent = target.dataset.tip ?? course[state.language].terms[target.dataset.term];
+  tip.hidden = false;
+  const box = target.getBoundingClientRect();
+  const left = Math.min(window.innerWidth - tip.offsetWidth - 12, Math.max(12, box.left + box.width / 2 - tip.offsetWidth / 2));
+  const above = box.top - tip.offsetHeight - 8;
+  tip.style.left = `${left}px`;
+  tip.style.top = `${above > 8 ? above : box.bottom + 8}px`;
 }
+['pointerover', 'focusin', 'click'].forEach((type) => document.addEventListener(type, showTip));
+document.addEventListener('focusout', () => { tip.hidden = true; });
+document.addEventListener('scroll', () => { tip.hidden = true; }, true);
 
-function setStepIndex(nextIndex) {
-  const isEnteringProjectionStep = nextIndex === 1 && state.stepIndex !== 1;
-  state.stepIndex = nextIndex;
-  state.projectionTravelBlend = isEnteringProjectionStep ? 0 : 1;
-  render();
-}
-
-function renderStep(texts) {
-  const step = texts.steps[state.stepIndex];
-  ui.heroTitle.textContent = texts.heroTitle;
-  ui.heroLead.textContent = texts.heroLead;
-  ui.controlsTitle.textContent = texts.controlsTitle;
-  ui.controlsNote.textContent = texts.controlsNote;
-  ui.pointsLabel.textContent = texts.pointsLabel;
-  ui.noiseLabel.textContent = texts.noiseLabel;
-  ui.planeDistanceLabel.textContent = texts.planeDistanceLabel;
-  ui.planarLabel.textContent = texts.planarLabel;
-  ui.legendTitle.textContent = texts.legendTitle;
-  ui.legendPoints.textContent = texts.legendPoints;
-  ui.legendProjection.textContent = texts.legendProjection;
-  ui.statusTitle.textContent = texts.statusTitle;
-  ui.prevStep.textContent = texts.prevLabel;
-  ui.nextStep.textContent = texts.nextLabel;
-  ui.prevStep.disabled = state.stepIndex === 0;
-  ui.nextStep.disabled = state.stepIndex === texts.steps.length - 1;
-  ui.pointCountValue.textContent = `${state.pointCount}`;
-  ui.noiseLevelValue.textContent = `${state.noiseLevel} px`;
-  ui.planeDistanceValue.textContent = `${Math.round(state.planeDistanceScale * 100)}%`;
-  ui.lessonStepBadge.textContent = `${step.short} · ${state.stepIndex + 1}/${texts.steps.length}`;
-  ui.lessonTitle.textContent = step.title;
-  ui.lessonCopy.innerHTML = step.body.map((paragraph) => `<p>${paragraph}</p>`).join('');
-  ui.formulaTitle.textContent = step.formulaTitle;
-  ui.formulaBody.innerHTML = step.formula;
-  ui.statusList.innerHTML = '';
-  step.statusLines.forEach(([label, value]) => {
-    const li = document.createElement('li');
-    li.innerHTML = `<strong>${label}</strong>${value}`;
-    ui.statusList.appendChild(li);
-  });
-  renderMath(ui.formulaBody);
-  renderMatrixCard();
-  renderProjectionCard();
-  updateMatrixCardPosition();
-  updateProjectionCardPosition();
-}
-
-function updateVisualState() {
-  const flags = stageFlags();
-  raysGroup.visible = flags.showRays;
-  projectionPointsGroup.visible = flags.showProjectionPoints;
-  planeAxesGroup.visible = flags.showPlaneAxes;
-  ui.matrixCard.classList.toggle('visible', [3, 4].includes(state.stepIndex) && !state.cameraPov);
-  ui.projectionCard.classList.toggle('visible', state.stepIndex >= 1 && !state.cameraPov);
-  frustumSegments.visible = !state.cameraPov;
-  cameraBody.visible = !state.cameraPov;
-  lens.visible = !state.cameraPov;
-
-  imagePlane.material.opacity = flags.showRays ? 0.18 : 0.09;
-  imagePlaneFrame.material.opacity = flags.showRays ? 0.95 : 0.55;
-  frustumMaterial.opacity = flags.showRays ? 0.72 : 0.38;
-
-  controlPointsGroup.children.forEach((mesh) => {
-    const baseScale = mesh.userData.baseScale ?? 1;
-    const metricScale = state.stepIndex >= 3 ? 1.05 : 1;
-    mesh.scale.setScalar(baseScale * metricScale);
-  });
-  projectionPointsGroup.children.forEach((mesh) => {
-    const baseScale = mesh.userData.baseScale ?? 1;
-    mesh.scale.setScalar(baseScale * (flags.emphasizeSolve ? 1.35 : 1));
-    mesh.material.emissive.setHex(flags.emphasizeSolve ? 0x36551d : 0x22361c);
-  });
-  raysGroup.children.forEach((line) => {
-    line.material.opacity = flags.emphasizeWarnings && state.planar ? 0.28 : (flags.showRays ? 0.65 : 0.18);
-    line.material.color.setHex(flags.emphasizeWarnings && state.planar ? 0xd08770 : 0x88c0d0);
-  });
-  const gridMaterials = Array.isArray(gridHelper.material) ? gridHelper.material : [gridHelper.material];
-  gridMaterials.forEach((material) => {
-    material.opacity = state.planar ? 0.65 : 0.28;
-    material.transparent = true;
-  });
-  if (state.cameraPov) {
-    clearHoverTarget();
-  } else if (hoverTarget?.kind !== 'camera') {
-    setCameraHighlight(false);
-  }
-}
-
-function render() {
-  const texts = course[state.language];
-  clearHoverTarget();
-  refreshPlaneCenter();
-  updateImagePlaneGeometry();
-  imagePlane.position.copy(cameraSystem.planeCenter);
-  syncCameraSystem();
-  updateLessonCamera();
-  imagePlaneFrame.position.copy(imagePlane.position);
-  imagePlaneFrame.rotation.copy(imagePlane.rotation);
-  renderStep(texts);
-  updatePointCloud();
-  updateMatrixCardPosition();
-  updateProjectionCardPosition();
-  updateVisualState();
-  updateFrustum();
-}
-
-function resize() {
-  const rect = ui.canvas.getBoundingClientRect();
-  const width = Math.max(1, rect.width);
-  const height = Math.max(1, rect.height);
-  renderer.setSize(width, height, false);
-  viewCamera.aspect = width / height;
-  viewCamera.updateProjectionMatrix();
-  lessonCamera.aspect = width / height;
-  lessonCamera.updateProjectionMatrix();
-  updateImagePlaneGeometry();
-  controls.update();
-}
-
-ui.languageToggle.addEventListener('click', () => {
-  state.language = state.language === 'zhTW' ? 'en' : 'zhTW';
-  render();
-});
-
-ui.prevStep.addEventListener('click', () => {
-  if (state.stepIndex > 0) {
-    setStepIndex(state.stepIndex - 1);
-  }
-});
-
-ui.nextStep.addEventListener('click', () => {
-  if (state.stepIndex < course[state.language].steps.length - 1) {
-    setStepIndex(state.stepIndex + 1);
-  }
-});
-
-ui.pointCount.addEventListener('input', (event) => {
-  state.pointCount = Number(event.target.value);
-  render();
-});
-
-ui.noiseLevel.addEventListener('input', (event) => {
-  state.noiseLevel = Number(event.target.value);
-  render();
-});
-
-ui.planeDistance.addEventListener('input', (event) => {
-  state.planeDistanceScale = Number(event.target.value) / 100;
-  render();
-});
-
-ui.planarToggle.addEventListener('change', (event) => {
-  state.planar = event.target.checked;
-  render();
-});
-
-ui.canvas.addEventListener('pointerdown', (event) => {
-  pointerDown = { x: event.clientX, y: event.clientY };
-});
-
-ui.canvas.addEventListener('pointermove', (event) => {
-  updateHoverTarget(event);
-});
-
-ui.canvas.addEventListener('pointerup', (event) => {
-  if (!pointerDown) {
-    return;
-  }
-  const moved = Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y);
-  pointerDown = null;
-  if (moved <= 6) {
-    tryToggleCameraPov(event);
-  }
-});
-
-ui.canvas.addEventListener('pointerleave', () => {
-  clearHoverTarget();
-});
-
-window.addEventListener('resize', resize);
-
-const clock = new THREE.Clock();
-
-function animate() {
-  requestAnimationFrame(animate);
-  const delta = clock.getDelta();
-  const planarTarget = state.planar ? 1 : 0;
-  const projectionTarget = 1;
-  let needsPointRefresh = false;
-  if (Math.abs(state.planarBlend - planarTarget) > 0.001) {
-    state.planarBlend = THREE.MathUtils.damp(state.planarBlend, planarTarget, 7.5, delta);
-    needsPointRefresh = true;
-  } else if (state.planarBlend !== planarTarget) {
-    state.planarBlend = planarTarget;
-    needsPointRefresh = true;
-  }
-  if (Math.abs(state.projectionTravelBlend - projectionTarget) > 0.001) {
-    state.projectionTravelBlend = THREE.MathUtils.damp(state.projectionTravelBlend, projectionTarget, 8.5, delta);
-    needsPointRefresh = true;
-  } else if (state.projectionTravelBlend !== projectionTarget) {
-    state.projectionTravelBlend = projectionTarget;
-    needsPointRefresh = true;
-  }
-  if (needsPointRefresh) {
-    updatePointCloud();
-    updateMatrixCardPosition();
-    updateProjectionCardPosition();
-  }
-  controls.update();
-  world.updateMatrixWorld(true);
-  if ([3, 4].includes(state.stepIndex)) {
-    updateMatrixCardPosition();
-  }
-  if (state.stepIndex >= 1) {
-    updateProjectionCardPosition();
-  }
-  renderer.render(scene, activeCamera());
-}
-
-resize();
-render();
-animate();
+goTo(state.step);
+(function loop() {
+  requestAnimationFrame(loop);
+  scene.render();
+}());
